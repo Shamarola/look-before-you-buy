@@ -86,6 +86,37 @@ describe("normalizeTokenMarket", () => {
     expect(market.coingeckoCoinId).toBe("jupiter-exchange-solana");
     expect(candlesFromOhlcv(tokenBody)).toEqual([]);
     expect(market.candles.map((candle) => candle.c)).toEqual([0.21, 0.22]);
+    expect(market.launchpad).toBeNull();
+  });
+
+  it("falls back to pool reserves when token liquidity is empty", () => {
+    const market = normalizeTokenMarket({
+      tokenBody: {
+        data: {
+          attributes: {
+            address: JUP,
+            name: "KFC",
+            symbol: "KFC",
+            price_usd: "0.00000006",
+            total_reserve_in_usd: null,
+            launchpad_details: { graduation_percentage: 18.51, completed: false },
+          },
+        },
+        included: [
+          {
+            type: "pool",
+            attributes: {
+              address: "Pool111111111111111111111111111111111111111",
+              name: "KFC / SOL",
+              reserve_in_usd: "71.4",
+              pool_created_at: "2026-12-04T19:00:00Z",
+            },
+          },
+        ],
+      },
+    });
+    expect(market.liquidityUsd).toBeCloseTo(71.4);
+    expect(market.launchpad).toEqual({ graduationPct: 18.51, completed: false });
   });
 
   it("picks the non-quote token from a pool payload", () => {

@@ -24,8 +24,11 @@ export function compactUsd(value: number): string {
     return `${sign}$${trimNum(n)}k`;
   }
   if (abs >= 100) return `${sign}$${Math.round(abs)}`;
-  if (abs >= 1) return `${sign}$${abs.toFixed(2)}`;
-  return `${sign}$${abs.toFixed(4)}`;
+  if (abs >= 1) {
+    const rounded = Math.round(abs * 100) / 100;
+    return `${sign}$${Number.isInteger(rounded) ? rounded.toFixed(0) : trimNum(rounded)}`;
+  }
+  return `${sign}$${abs.toPrecision(2)}`;
 }
 
 function trimNum(n: number): string {
@@ -39,8 +42,9 @@ export function formatSupply(raw: string | null, decimals: number | null): strin
     const value = BigInt(raw.split(".")[0] || "0");
     const base = BigInt(10) ** BigInt(decimals);
     const whole = value / base;
-    const digits = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    return digits;
+    if (whole >= BigInt(1_000_000_000)) return `${trimNum(Number(whole) / 1_000_000_000)}B`;
+    if (whole >= BigInt(1_000_000)) return `${trimNum(Number(whole) / 1_000_000)}M`;
+    return whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   } catch {
     return "—";
   }
@@ -102,15 +106,61 @@ export function convertFromUsd(usd: number, currency: Currency, fx: FxRates): nu
   return usd * (rate / usdPeg);
 }
 
+const SUBSCRIPT = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉"];
+
+function subscript(value: number): string {
+  return String(value).split("").map((digit) => SUBSCRIPT[Number(digit)] ?? digit).join("");
+}
+
+function moneyLocale(currency: Currency): string {
+  if (currency === "sek") return "sv-SE";
+  if (currency === "eur") return "de-DE";
+  return "en-US";
+}
+
+/** Tiny prices such as 0.00000006 render as $0.0₇6 instead of $0.00. */
+export function formatTinyPrice(value: number, currency: Currency): string {
+  const abs = Math.abs(value);
+  const sign = value < 0 ? "-" : "";
+  const probe = new Intl.NumberFormat(moneyLocale(currency), {
+    style: "currency",
+    currency: currency.toUpperCase(),
+    maximumFractionDigits: 0,
+  }).format(0);
+  const symbol = probe.replace(/[\d\s.,]/g, "") || "$";
+  const fixed = abs.toFixed(18);
+  const match = /^0\.(0+)([1-9]\d*)/.exec(fixed);
+  if (!match) return `${sign}${symbol}${abs.toPrecision(2)}`;
+  const zeros = match[1].length;
+  const digits = match[2].slice(0, 3);
+  if (zeros < 4) {
+    return new Intl.NumberFormat(moneyLocale(currency), {
+      style: "currency",
+      currency: currency.toUpperCase(),
+      maximumSignificantDigits: 3,
+    }).format(value);
+  }
+  const prefix = symbol.length > 1 ? `${symbol} ` : symbol;
+  return `${sign}${prefix}0.0${subscript(zeros)}${digits}`;
+}
+
 export function formatMoney(usd: number | null, currency: Currency, fx: FxRates): string {
   if (usd == null || !Number.isFinite(usd)) return "—";
   const value = convertFromUsd(usd, currency, fx);
   const abs = Math.abs(value);
-  const maximumFractionDigits = abs >= 1000 ? 0 : abs >= 1 ? 2 : abs >= 0.01 ? 4 : 6;
-  return new Intl.NumberFormat(currency === "sek" ? "sv-SE" : currency === "eur" ? "de-DE" : "en-US", {
+  if (abs > 0 && abs < 0.01) return formatTinyPrice(value, currency);
+  if (abs >= 1_000_000) {
+    return new Intl.NumberFormat(moneyLocale(currency), {
+      style: "currency",
+      currency: currency.toUpperCase(),
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(value);
+  }
+  return new Intl.NumberFormat(moneyLocale(currency), {
     style: "currency",
     currency: currency.toUpperCase(),
-    maximumFractionDigits,
+    maximumFractionDigits: abs >= 1000 ? 0 : abs >= 1 ? 2 : 4,
   }).format(value);
 }
 

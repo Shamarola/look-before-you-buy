@@ -8,21 +8,27 @@ Built from 1 Dec 2026 for the CoinGecko Superteam Earn hackathon track [Long Tai
 
 ## Screenshots
 
+These pictures show the layout. They were taken before the production deploy, so they are not the live prices a judge will see. Replace them after deploy.
+
+Live app: `<!-- LIVE_URL -->` _(paste the Vercel URL here)_
+
+Demo video: `<!-- DEMO_VIDEO -->` _(paste a short demo link here)_
+
 Home, desktop.
 
-![Spot the Sucker home on a desktop](docs/screenshots/home-desktop.png)
+![Home layout](docs/screenshots/home-desktop.png)
 
 Home, phone width.
 
-![Spot the Sucker home on a phone](docs/screenshots/home-mobile.png)
+![Home layout on a phone](docs/screenshots/home-mobile.png)
 
-A real mainnet check of USDC. Mint and freeze powers are explained as the issuer's, not as a random creator. Price and the chart appear once a CoinGecko key is set.
+A token check. With a CoinGecko Pro key this page also shows price, pools, and the chart.
 
-![USDC check](docs/screenshots/check-usdc-desktop.png)
+![Token check layout](docs/screenshots/check-usdc-desktop.png)
 
-What a high-risk result looks like. This coin is made up, so you can see the red case without picking on a real token.
+What a high-risk result looks like. The coin in this picture is made up.
 
-![Made-up high-risk result](docs/screenshots/example-desktop.png)
+![High-risk result layout](docs/screenshots/example-desktop.png)
 
 ## Run it
 
@@ -67,7 +73,7 @@ Every CoinGecko call is made on the server. The key never reaches the browser. R
 
 For a Solana mint the server asks:
 
-- `GET /onchain/networks/solana/tokens/{address}?include=top_pools` for price, market cap, FDV, liquidity, volume, and the busiest pools
+- `GET /onchain/networks/solana/tokens/{address}?include=top_pools` for price, market cap, FDV, liquidity, volume, and the busiest pools. If the token-level liquidity is empty, the pool reserves are used instead. `launchpad_details` shows bonding-curve progress when CoinGecko sends it.
 - `GET /onchain/networks/solana/tokens/{address}/info` for the image, description, honeypot flag, and creator holding share
 - `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` for the chart (this pool chart works on Demo and Pro)
 - `GET /coins/{id}` when the token is listed on CoinGecko, to fill any market fields the onchain payload left out
@@ -86,7 +92,7 @@ The server reads mainnet. It does not send transactions.
 
 - The mint account gives decimals, supply, mint authority, and freeze authority.
 - Token-2022 mints are unpacked for the extras that can hurt a seller: transfer fee, permanent delegate, non-transferable, transfer hook, frozen-by-default, and pause.
-- `getTokenLargestAccounts`, plus the owners of those accounts, estimates how concentrated the supply is. The public mainnet RPC often refuses that one call. When it does, a Pro CoinGecko top-holder response is used instead. The page says so either way, and a missing list is not treated as a pass.
+- `getTokenLargestAccounts`, plus the owners of those accounts, estimates how concentrated the supply is. The call retries with a short backoff, then tries one other public RPC if `SOLANA_RPC_URL` failed. A Helius URL in `SOLANA_RPC_URL` is used first. CoinGecko top holders fill in when the chain list is empty. On a very new coin, a missing holder list counts as a caution. On a well-known coin it stays neutral.
 - Phantom connects with the Solana wallet adapter. After you connect, the server reads the wallet's token accounts and shows a quick verdict and a value in USD, EUR, or SEK. Nothing is signed and nothing is spent. Open a row for the full check.
 
 A short public list of widely used tokens (USDC, JUP, and a few others) changes the wording when a known issuer can mint or freeze. Every other rule still runs. The list is in `lib/recognized.ts`. It is not a safety guarantee.

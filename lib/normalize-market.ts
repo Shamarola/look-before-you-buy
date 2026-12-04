@@ -162,6 +162,24 @@ export function topHoldersFromPayload(body: unknown): HolderFact[] {
   }));
 }
 
+function poolLiquidity(pools: PoolFact[]): number | null {
+  const reserves = pools.map((pool) => pool.reserveUsd).filter((value): value is number => value != null && value > 0);
+  if (reserves.length === 0) return null;
+  return reserves.reduce((total, value) => total + value, 0);
+}
+
+function launchpadFrom(...sources: unknown[]): MarketFacts["launchpad"] {
+  for (const source of sources) {
+    const row = record(source);
+    if (!row) continue;
+    const graduationPct = num(row.graduation_percentage);
+    const completed = boolish(row.completed);
+    if (graduationPct == null && completed == null) continue;
+    return { graduationPct, completed: completed ?? false };
+  }
+  return null;
+}
+
 function oldestIso(pools: PoolFact[]): string | null {
   const stamps = pools
     .map((pool) => (pool.createdAt ? Date.parse(pool.createdAt) : NaN))
@@ -191,6 +209,9 @@ export function normalizeTokenMarket(input: {
   const coinMarket = record(coin?.market_data);
   const pools = poolsFromTokenPayload(input.tokenBody);
   const coinChange = num(coinMarket?.price_change_percentage_24h);
+  const tokenLiquidity = num(attributes.total_reserve_in_usd);
+  const summedPools = poolLiquidity(pools);
+  const liquidityUsd = tokenLiquidity != null && tokenLiquidity > 0 ? tokenLiquidity : (summedPools ?? tokenLiquidity);
 
   const market = emptyMarket({
     available: true,
@@ -201,7 +222,7 @@ export function normalizeTokenMarket(input: {
     priceUsd: num(attributes.price_usd) ?? num(record(coinMarket?.current_price)?.usd),
     marketCapUsd: num(attributes.market_cap_usd) ?? num(record(coinMarket?.market_cap)?.usd),
     fdvUsd: num(attributes.fdv_usd) ?? num(record(coinMarket?.fully_diluted_valuation)?.usd),
-    liquidityUsd: num(attributes.total_reserve_in_usd),
+    liquidityUsd,
     volume24hUsd: volume24(attributes.volume_usd) ?? num(record(coinMarket?.total_volume)?.usd),
     priceChange24hPct: bestChange(pools) ?? coinChange,
     poolCreatedAt: oldestIso(pools),
@@ -214,6 +235,7 @@ export function normalizeTokenMarket(input: {
     holderCount: holderCount(info?.holders),
     holderLabels: input.holdersBody ? holderLabelsFromPayload(input.holdersBody) : {},
     topHolders: input.holdersBody ? topHoldersFromPayload(input.holdersBody) : [],
+    launchpad: launchpadFrom(attributes.launchpad_details, info?.launchpad_details),
     resolvedMint: input.resolvedMint ?? str(attributes.address),
   });
   return market;

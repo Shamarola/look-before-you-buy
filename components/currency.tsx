@@ -52,7 +52,7 @@ export function CurrencySwitch() {
             role="radio"
             aria-checked={selected}
             onClick={() => setCurrency(option.id)}
-            className={`min-h-9 rounded-full px-3 text-sm font-medium ${selected ? "bg-ink text-card" : "text-muted"}`}
+            className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium ${selected ? "bg-ink text-card" : "text-ink"}`}
           >
             {option.label}
           </button>

@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { parseMintInput } from "@/lib/parse-mint";
 
-export function CheckForm({ autoFocus = false }: { autoFocus?: boolean }) {
+export function CheckForm({ autoFocus = false, compact = false }: { autoFocus?: boolean; compact?: boolean }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState("");
@@ -37,14 +37,14 @@ export function CheckForm({ autoFocus = false }: { autoFocus?: boolean }) {
   return (
     <form
       id="check"
-      className="mt-6"
+      className={compact ? "" : "mt-6"}
       onSubmit={(event) => {
         event.preventDefault();
         submit(value);
       }}
     >
       <label htmlFor="token" className="text-sm font-medium">
-        Token address or link
+        {compact ? "Check another token" : "Token address or link"}
       </label>
       <div className="mt-2 flex flex-col gap-2 sm:flex-row">
         <div className="relative min-w-0 flex-1">
@@ -67,7 +67,7 @@ export function CheckForm({ autoFocus = false }: { autoFocus?: boolean }) {
           <button
             type="button"
             onClick={paste}
-            className="absolute top-2 right-2 h-10 rounded-xl px-3 text-sm font-medium text-ink hover:bg-paper"
+            className="absolute top-1.5 right-1.5 inline-flex h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-paper"
           >
             Paste
           </button>
@@ -79,9 +79,11 @@ export function CheckForm({ autoFocus = false }: { autoFocus?: boolean }) {
           Check token
         </button>
       </div>
-      <p className="mt-2 text-sm text-muted">
-        Works with a token address, or a link from pump.fun, DexScreener, GeckoTerminal, Birdeye, or Jupiter.
-      </p>
+      {compact ? null : (
+        <p className="mt-2 text-sm text-muted">
+          Works with a token address, or a link from pump.fun, DexScreener, GeckoTerminal, Birdeye, or Jupiter.
+        </p>
+      )}
       {error ? (
         <p role="alert" className="mt-2 text-sm text-risk">
           {error}

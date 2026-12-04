@@ -15,5 +15,6 @@ export async function GET(request: Request, context: { params: Promise<{ mint: s
   }
   const lookup = new URL(request.url).searchParams.get("lookup") === "pool" ? "pool" : "token";
   const payload = await loadMarket(address, lookup);
-  return json(payload, payload.ok || payload.market.reason === "NO_API_KEY" || payload.market.reason === "NOT_FOUND" ? 200 : 502);
+  const ok = payload.ok || payload.market.reason === "NO_API_KEY" || payload.market.reason === "NOT_FOUND";
+  return json(payload, ok ? 200 : 502, payload.ok ? 45 : 0);
 }

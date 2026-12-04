@@ -16,7 +16,7 @@ export async function GET(request: Request, context: { params: Promise<{ mint: s
   const started = Date.now();
   try {
     const facts = await readMint(getConnection(), address);
-    return json({ ok: true, tookMs: Date.now() - started, facts });
+    return json({ ok: true, tookMs: Date.now() - started, facts }, 200, 45);
   } catch {
     return json(
       { ok: false, error: "rpc", message: "Solana didn't answer. The network may be busy. Try again." },

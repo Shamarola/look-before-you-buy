@@ -8,6 +8,7 @@ import { rememberCheck } from "@/lib/recent";
 import { recognizedToken } from "@/lib/recognized";
 import { scoreToken } from "@/lib/scoring";
 import type { FxRates, MarketFacts, OnchainFacts } from "@/lib/types";
+import { CheckForm } from "./check-form";
 import { ReportView } from "./report-view";
 
 type Lookup = "token" | "pool" | "auto";
@@ -140,7 +141,8 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
 
   if (!isPubkey(address)) {
     return (
-      <main className="mx-auto max-w-3xl px-5 py-16">
+      <main className="mx-auto max-w-3xl px-5 py-8">
+        <CheckForm compact />
         <h1 className="font-serif text-4xl font-semibold tracking-tight">That link is missing a token</h1>
         <p className="mt-3 text-muted">Go back and paste a Solana token address, or a link that contains one.</p>
         <Link href="/#check" className="mt-6 inline-flex min-h-11 items-center font-medium underline">
@@ -152,6 +154,9 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
 
   return (
     <main>
+      <div className="mx-auto w-full max-w-3xl px-5 pt-2">
+        <CheckForm compact />
+      </div>
       <ReportView
         mint={activeMint}
         onchain={onchain}

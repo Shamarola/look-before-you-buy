@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
 import { scoreToken, verdictLabel } from "@/lib/scoring";
-import type { Candle, FxRates, MarketFacts, OnchainFacts, ScoreResult } from "@/lib/types";
+import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
 import { useEffect, useMemo, useState } from "react";
 import { useCurrency } from "./currency";
 import { Attribution } from "./attribution";
@@ -58,6 +58,30 @@ export function ReportView({
   const score = ready ? scoreToken({ mint, onchain: scoredOnchain, market, now, scope: "full" }) : null;
   const name = market?.name || known?.name || "This token";
   const symbol = market?.symbol || known?.symbol || "";
+  const holders = scoredOnchain?.holders ?? [];
+
+  if (onchain && onchain.found && !onchain.isMint) {
+    return (
+      <article className="mx-auto w-full max-w-3xl px-5 py-6">
+        <Link href="/#check" className="inline-flex min-h-11 items-center text-sm font-medium text-ink">
+          ← Check another
+        </Link>
+        <h1 className="mt-5 font-serif text-4xl font-semibold tracking-tight">That looks like a wallet, not a token</h1>
+        <p className="mt-3 max-w-xl text-lg leading-snug">
+          This address is on Solana, but it isn&apos;t a coin. It may be someone&apos;s wallet. You can scan the tokens it holds, or go back and paste a token address.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link href={`/wallet?address=${mint}`} className="inline-flex min-h-11 items-center rounded-full bg-ink px-5 font-semibold text-card">
+            Scan this address
+          </Link>
+          <Link href="/#check" className="inline-flex min-h-11 items-center rounded-full border border-line bg-card px-5 font-medium">
+            Check a token
+          </Link>
+        </div>
+        <p className="mt-6 break-all font-mono text-sm text-muted">{mint}</p>
+      </article>
+    );
+  }
 
   return (
     <article
@@ -130,22 +154,7 @@ export function ReportView({
       <section className="mt-8" aria-label="Reasons">
         <h2 className="font-serif text-2xl font-semibold tracking-tight">Why we say that</h2>
         {score ? (
-          <ol className="mt-3 flex flex-col gap-2">
-            {score.reasons.map((reason) => (
-              <li key={reason.id} className="reason rounded-2xl border border-line bg-card">
-                <details className="group">
-                  <summary className="flex cursor-pointer items-start gap-3 px-4 py-3.5">
-                    <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${NUB[reason.severity]}`} aria-hidden="true" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-base leading-snug font-medium">{reason.title}</span>
-                      <span className="mt-1 block text-sm text-muted">Why this matters</span>
-                    </span>
-                  </summary>
-                  <p className="why-body px-4 pb-4 pl-10 text-sm leading-relaxed text-muted">{reason.why}</p>
-                </details>
-              </li>
-            ))}
-          </ol>
+          <ReasonList reasons={score.reasons} />
         ) : (
           <div className="mt-3 space-y-2">
             <div className="skeleton h-16 w-full" />
@@ -161,6 +170,10 @@ export function ReportView({
       </section>
 
       <Facts market={market} onchain={onchain} currency={currency} fx={fx} now={clock} />
+      {market?.launchpad && !market.launchpad.completed ? (
+        <LaunchCurve percent={market.launchpad.graduationPct} />
+      ) : null}
+      <Holders holders={holders} />
       {market?.available ? <Chart candles={market.candles} currency={currency} fx={fx} /> : null}
       {market?.available ? <Pools market={market} currency={currency} fx={fx} /> : null}
 
@@ -171,6 +184,88 @@ export function ReportView({
         <Attribution />
       </div>
     </article>
+  );
+}
+
+function ReasonList({ reasons }: { reasons: Reason[] }) {
+  const [open, setOpen] = useState(false);
+  const first = reasons.slice(0, 3);
+  const rest = reasons.slice(3);
+  return (
+    <>
+      <ol className="mt-3 flex flex-col gap-2">
+        {first.map((reason) => (
+          <li key={reason.id} className="min-w-0 rounded-2xl border border-line bg-card px-4 py-3.5">
+            <p className="flex items-start gap-3 text-base leading-snug font-medium">
+              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${NUB[reason.severity]}`} aria-hidden="true" />
+              <span>{reason.title}</span>
+            </p>
+            <p className="mt-1 pl-6 text-sm leading-relaxed text-muted">{reason.why}</p>
+          </li>
+        ))}
+      </ol>
+      {rest.length > 0 ? (
+        <button
+          type="button"
+          className="mt-3 inline-flex min-h-11 items-center text-sm font-medium underline decoration-line underline-offset-4"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {open ? "Hide the other reasons" : `Show ${rest.length} more reasons`}
+        </button>
+      ) : null}
+      {open ? (
+        <ol className="mt-2 flex flex-col gap-2">
+          {rest.map((reason) => (
+            <li key={reason.id} className="min-w-0 rounded-2xl border border-line bg-card px-4 py-3.5">
+              <p className="flex items-start gap-3 font-medium">
+                <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${NUB[reason.severity]}`} aria-hidden="true" />
+                <span>{reason.title}</span>
+              </p>
+              <p className="mt-1 pl-6 text-sm leading-relaxed text-muted">{reason.why}</p>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+    </>
+  );
+}
+
+function LaunchCurve({ percent }: { percent: number | null }) {
+  const width = percent == null ? 8 : Math.max(4, Math.min(100, percent));
+  return (
+    <section className="mt-8">
+      <h2 className="font-serif text-2xl font-semibold tracking-tight">Launch curve</h2>
+      <p className="mt-2 text-sm text-muted">
+        {percent == null
+          ? "This coin is still on a launch curve, before a normal trading pool."
+          : `About ${Math.round(percent)}% of the way to leaving the launch curve. Price and liquidity can jump when that finishes.`}
+      </p>
+      <div className="mt-3 h-3 overflow-hidden rounded-full bg-line" aria-hidden="true">
+        <div className="h-full rounded-full bg-care" style={{ width: `${width}%` }} />
+      </div>
+    </section>
+  );
+}
+
+function Holders({ holders }: { holders: HolderFact[] }) {
+  const rows = [...holders].filter((holder) => holder.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 10);
+  if (rows.length === 0) return null;
+  return (
+    <section className="mt-8" aria-label="Biggest wallets">
+      <h2 className="font-serif text-2xl font-semibold tracking-tight">Biggest wallets</h2>
+      <p className="mt-1 text-sm text-muted">Share of the coins we could see. A pool or a burn address is not the same as a person.</p>
+      <ol className="mt-3 flex flex-col gap-2">
+        {rows.map((holder) => (
+          <li key={holder.owner} className="flex min-w-0 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3">
+            <span className="w-14 shrink-0 font-serif text-xl tabular-nums">{Math.round(holder.pct)}%</span>
+            <span className="min-w-0 truncate text-sm">
+              {holder.isBurn ? "Burned" : holder.label || shortAddress(holder.owner)}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -188,6 +283,16 @@ function Facts({
   now: number | null;
 }) {
   const age = now == null ? null : ageFrom(market?.poolCreatedAt ?? null, now);
+  const fdvTrustworthy =
+    market?.fdvUsd == null || market.marketCapUsd == null || market.fdvUsd >= market.marketCapUsd * 0.95;
+  const poolValue =
+    !market || now == null
+      ? null
+      : age
+        ? age.ms < 14 * 86_400_000
+          ? `${age.phrase} ago`
+          : age.phrase
+        : "—";
   if (market && !market.available) {
     const supply = onchain?.isMint ? formatSupply(onchain.supplyRaw, onchain.decimals) : null;
     return (
@@ -207,13 +312,19 @@ function Facts({
   const items = [
     { label: "Price", hint: "What one coin last traded for", value: market ? formatMoney(market.priceUsd, currency, fx) : null },
     { label: "Market cap", hint: "Price times the coins counted in circulation", value: market ? formatMoney(market.marketCapUsd, currency, fx) : null },
-    { label: "Full supply value", hint: "Price times every coin that exists", value: market ? formatMoney(market.fdvUsd, currency, fx) : null },
+    {
+      label: "Full supply value",
+      hint: fdvTrustworthy
+        ? "Price times every coin that exists"
+        : "CoinGecko's full-supply figure was lower than the market size, so we left it out",
+      value: !market ? null : fdvTrustworthy ? formatMoney(market.fdvUsd, currency, fx) : "Left out",
+    },
     { label: "Liquidity", hint: "Money sitting in trading pools", value: market ? formatMoney(market.liquidityUsd, currency, fx) : null },
     { label: "24h volume", hint: "How much traded in a day", value: market ? formatMoney(market.volume24hUsd, currency, fx) : null },
     {
-      label: "Pool age",
-      hint: "How long the oldest busy pool has existed",
-      value: !market || now == null ? null : (age?.title.replace(/^Created |^Trading since /, "") ?? "—"),
+      label: "Oldest pool",
+      hint: "The oldest busy pool we found, not always the coin's birthday",
+      value: poolValue,
     },
     {
       label: "24h change",
@@ -232,9 +343,9 @@ function Facts({
       <h2 className="font-serif text-2xl font-semibold tracking-tight">The numbers</h2>
       <dl className="mt-3 grid grid-cols-2 gap-3">
         {items.map((item) => (
-          <div key={item.label} className="rounded-2xl border border-line bg-card px-4 py-3">
+          <div key={item.label} className="min-w-0 rounded-2xl border border-line bg-card px-4 py-3">
             <dt className="text-sm text-muted">{item.label}</dt>
-            <dd className="mt-1 font-serif text-2xl tracking-tight tabular-nums">
+            <dd className="mt-1 font-serif text-2xl tracking-tight break-words tabular-nums">
               {item.value == null ? <span className="skeleton inline-block h-7 w-20 align-middle" /> : item.value}
             </dd>
             <p className="mt-1 text-xs leading-snug text-muted">{item.hint}</p>

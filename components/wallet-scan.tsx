@@ -1,11 +1,12 @@
 "use client";
 
-import type { WalletName } from "@solana/wallet-adapter-base";
+import { WalletReadyState, type WalletName } from "@solana/wallet-adapter-base";
 import { PhantomWalletAdapter } from "@solana/wallet-adapter-phantom";
 import { ConnectionProvider, useWallet, WalletProvider } from "@solana/wallet-adapter-react";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatBalance, formatMoney } from "@/lib/format";
+import { isPubkey } from "@/lib/parse-mint";
 import type { FxRates, VerdictLevel } from "@/lib/types";
 import { useCurrency } from "./currency";
 
@@ -42,7 +43,7 @@ const LABEL: Record<VerdictLevel, string> = {
   red: "High risk",
 };
 
-export function WalletScreen() {
+export function WalletScreen({ initialAddress }: { initialAddress?: string }) {
   const endpoint = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
@@ -51,19 +52,21 @@ export function WalletScreen() {
   return (
     <ConnectionProvider endpoint={endpoint}>
       <WalletProvider wallets={wallets} autoConnect>
-        <WalletScan ready={ready} />
+        <WalletScan ready={ready} initialAddress={initialAddress} />
       </WalletProvider>
     </ConnectionProvider>
   );
 }
 
-function WalletScan({ ready }: { ready: boolean }) {
+function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?: string }) {
   const { currency } = useCurrency();
   const { wallets, select, connect, connected, connecting, publicKey, disconnect, wallet } = useWallet();
   const pending = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [scan, setScan] = useState<ScanResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [pasted, setPasted] = useState(initialAddress ?? "");
+  const [manualOwner, setManualOwner] = useState<string | null>(null);
 
   useEffect(() => {
     if (!pending.current || wallet?.adapter.name !== "Phantom" || connected || connecting) return;
@@ -74,11 +77,11 @@ function WalletScan({ ready }: { ready: boolean }) {
   }, [wallet, connected, connecting, connect]);
 
   useEffect(() => {
-    if (!publicKey) {
+    const owner = manualOwner || publicKey?.toBase58() || "";
+    if (!owner) {
       setScan(null);
       return;
     }
-    const owner = publicKey.toBase58();
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -99,13 +102,24 @@ function WalletScan({ ready }: { ready: boolean }) {
       })
       .finally(() => setLoading(false));
     return () => controller.abort();
-  }, [publicKey]);
+  }, [publicKey, manualOwner]);
+
+  useEffect(() => {
+    if (initialAddress && isPubkey(initialAddress)) {
+      setPasted(initialAddress);
+      setManualOwner(initialAddress);
+    }
+  }, [initialAddress]);
 
   function onConnect() {
     setError(null);
     const phantom = wallets.find((item) => item.adapter.name === "Phantom");
-    if (!phantom) {
-      setError("Phantom isn't available yet. Install it, then refresh this page.");
+    const undetected =
+      !phantom ||
+      phantom.readyState === WalletReadyState.NotDetected ||
+      phantom.readyState === WalletReadyState.Unsupported;
+    if (undetected) {
+      setError("Phantom isn't installed in this browser. Install it, or paste a wallet address below.");
       return;
     }
     if (wallet?.adapter.name !== "Phantom") {
@@ -114,8 +128,18 @@ function WalletScan({ ready }: { ready: boolean }) {
       return;
     }
     connect().catch((err: unknown) => {
-      setError(err instanceof Error ? friendlyWalletError(err.message) : "Phantom didn't connect.");
+      setError(err instanceof Error ? friendlyWalletError(err.message) : "Phantom didn't connect. You can paste a wallet address instead.");
     });
+  }
+
+  function scanPasted(event: FormEvent) {
+    event.preventDefault();
+    if (!isPubkey(pasted.trim())) {
+      setError("That doesn't look like a Solana wallet address.");
+      return;
+    }
+    setError(null);
+    setManualOwner(pasted.trim());
   }
 
   const holdings = scan?.holdings ?? [];
@@ -147,8 +171,8 @@ function WalletScan({ ready }: { ready: boolean }) {
           >
             {connecting ? "Opening Phantom…" : "Connect Phantom"}
           </button>
-          <a href="https://phantom.com/" className="text-sm text-muted underline decoration-line underline-offset-4">
-            Get Phantom
+          <a href="https://phantom.com/download" className="inline-flex min-h-11 items-center text-sm font-medium text-ink underline decoration-line underline-offset-4">
+            Install Phantom
           </a>
         </div>
       ) : (
@@ -161,6 +185,29 @@ function WalletScan({ ready }: { ready: boolean }) {
           </button>
         </div>
       )}
+
+      {!connected ? (
+        <form onSubmit={scanPasted} className="mt-6 max-w-xl">
+          <label htmlFor="wallet-address" className="text-sm font-medium">
+            Or paste a wallet address
+          </label>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <input
+              id="wallet-address"
+              value={pasted}
+              onChange={(event) => setPasted(event.target.value)}
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              placeholder="Solana wallet address"
+              className="h-14 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-base"
+            />
+            <button type="submit" className="inline-flex h-14 items-center justify-center rounded-2xl bg-ink px-5 font-semibold text-card">
+              Scan address
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       {error ? (
         <p role="alert" className="mt-4 rounded-2xl bg-risk-bg px-4 py-3 text-sm text-risk">
@@ -179,7 +226,7 @@ function WalletScan({ ready }: { ready: boolean }) {
         </div>
       ) : null}
 
-      {!loading && connected && scan?.ok ? (
+      {!loading && (connected || manualOwner) && scan?.ok ? (
         <section className="mt-8" aria-live="polite">
           <h2 className="font-serif text-2xl font-semibold">
             {counts.red} high risk · {counts.yellow} be careful · {counts.green} look okay

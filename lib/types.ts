@@ -83,6 +83,7 @@ export type MarketFacts = {
   holderCount: number | null;
   holderLabels: Record<string, string>;
   topHolders: HolderFact[];
+  launchpad: { graduationPct: number | null; completed: boolean } | null;
   resolvedMint: string | null;
 };
 
@@ -140,6 +141,7 @@ export function emptyMarket(partial?: Partial<MarketFacts>): MarketFacts {
     holderCount: null,
     holderLabels: {},
     topHolders: [],
+    launchpad: null,
     resolvedMint: null,
     ...partial,
   };

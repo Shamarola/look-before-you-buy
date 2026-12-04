@@ -48,6 +48,7 @@ export const POINTS = {
   honeypot: 40,
   devHoldingHigh: 18,
   devHolding: 10,
+  holdersUnknownNew: 12,
   greenMax: 14,
   yellowMax: 39,
 } as const;
@@ -97,6 +98,11 @@ export const RULES: { title: string; plain: string; points: string }[] = [
     title: "An extra program runs on every transfer",
     plain: "A transfer hook can block a sale or change the amount.",
     points: `+${POINTS.transferHook}`,
+  },
+  {
+    title: "Biggest wallets hidden on a new coin",
+    plain: "If we cannot see holders on a very new coin, that missing picture counts as a caution. On an established coin it stays neutral.",
+    points: `+${POINTS.holdersUnknownNew}`,
   },
   {
     title: "A few wallets hold most of the supply",
@@ -196,14 +202,45 @@ function sumPct(holders: HolderFact[], count: number): number {
   return holders.slice(0, count).reduce((total, holder) => total + holder.pct, 0);
 }
 
-function concentration(holders: HolderFact[], recognized: boolean): Reason {
+function isVeryNewToken(mint: string, market: MarketFacts | null, now: number): boolean {
+  if (!market?.available) return false;
+  const created = market.poolCreatedAt ? Date.parse(market.poolCreatedAt) : NaN;
+  const age = Number.isFinite(created) ? Math.max(0, now - created) : null;
+  const liquidity = market.liquidityUsd;
+  if (age != null && age < 7 * DAY) return true;
+  if (age == null && liquidity != null && liquidity < 50_000) return true;
+  const pumpMint = mint.toLowerCase().endsWith("pump");
+  if (pumpMint && (age == null || age < 14 * DAY) && (liquidity == null || liquidity < 250_000)) return true;
+  return false;
+}
+
+function concentration(holders: HolderFact[], recognized: boolean, veryNew: boolean): Reason {
   const ranked = activeHolders(holders);
   if (ranked.length === 0) {
+    const burned = holders.filter((holder) => holder.isBurn).reduce((total, holder) => total + holder.pct, 0);
+    if (burned >= 20) {
+      return reason(
+        "burned",
+        "info",
+        `About ${roundPct(burned)} of the supply is burned`,
+        "Burned coins are sent to an address nobody can spend. They don't sit in someone's wallet waiting to be sold.",
+        0,
+      );
+    }
+    if (!recognized && veryNew) {
+      return reason(
+        "holders-unknown",
+        "warn",
+        "We couldn't see who holds this new coin",
+        "On a brand-new coin, the biggest wallets are often the creator or a launch pool. When that list is missing, treat it as a reason to be careful, not as a clean bill of health.",
+        POINTS.holdersUnknownNew,
+      );
+    }
     return reason(
       "holders-unknown",
       "info",
       "We couldn't see the biggest wallets",
-      "Public Solana nodes often block the question that lists the biggest wallets. A Pro CoinGecko key fills this in from CoinGecko's holder list. Until then, concentration is unknown, not a pass.",
+      "The holder list didn't come back. That is unknown, not a pass. On a well-known coin this is usually a busy network, not a hidden owner.",
       0,
     );
   }
@@ -286,7 +323,7 @@ function liquidityReason(liquidity: number): Reason {
     return reason(
       "liquidity",
       "bad",
-      `Only ${money} liquidity, so selling could be very hard`,
+      `Only ${money} of liquidity, so selling could be very hard`,
       "Liquidity is the money sitting in trading pools. When it is this small, even a modest sale can crash the price, or fail.",
       POINTS.liquidityDust,
     );
@@ -327,7 +364,7 @@ function liquidityReason(liquidity: number): Reason {
   );
 }
 
-function ageReason(iso: string, now: number): Reason {
+function ageReason(iso: string, now: number, recognized: boolean): Reason | null {
   const age = ageFrom(iso, now);
   if (!age) {
     return reason("age", "info", "We couldn't tell when trading started", "The pool didn't include a creation time.", 0);
@@ -359,20 +396,21 @@ function ageReason(iso: string, now: number): Reason {
       POINTS.ageWeek,
     );
   }
+  if (recognized) return null;
   if (age.ms < 30 * DAY) {
     return reason(
       "age",
       "info",
-      age.title,
-      "It has traded for a little while. Age alone doesn't make a coin safe.",
+      `Oldest pool we found: ${age.phrase} ago`,
+      "This is the oldest busy pool in the data, not necessarily the day the coin was created.",
       0,
     );
   }
   return reason(
     "age",
-    "good",
-    age.title,
-    "This trading pool is not brand new. Older pools are harder to fake in a hurry, and they can still fall.",
+    "info",
+    `Oldest pool we found: ${age.phrase}`,
+    "This is the oldest busy pool CoinGecko returned. A well-known coin can be older than that pool.",
     0,
   );
 }
@@ -465,9 +503,9 @@ export function scoreToken(input: ScoreInput): ScoreResult {
         known
           ? reason(
               "mint-authority",
-              "info",
-              "The issuer can still mint more coins",
-              `${known.note} Creating more coins is a real power, and for this known token it is expected.`,
+              "good",
+              "The company behind this coin can issue more",
+              `${known.note} That is how this coin is meant to work. It is different from a stranger creating coins in secret.`,
               POINTS.mintAuthorityKnown,
             )
           : reason(
@@ -495,9 +533,9 @@ export function scoreToken(input: ScoreInput): ScoreResult {
         known
           ? reason(
               "freeze-authority",
-              "info",
-              "The issuer can freeze coins in specific wallets",
-              "Freezing stops those coins from moving. On this known token, that power belongs to the issuer, and it is still a power someone holds.",
+              "good",
+              "The company behind this coin can freeze specific wallets",
+              "That power is part of how this known coin is run, usually against stolen funds. It does not mean your coins are frozen.",
               POINTS.freezeAuthorityKnown,
             )
           : reason(
@@ -625,7 +663,7 @@ export function scoreToken(input: ScoreInput): ScoreResult {
     }
 
     if (scope === "full") {
-      reasons.push(concentration(onchain.holders, Boolean(known)));
+      reasons.push(concentration(onchain.holders, Boolean(known), !known && isVeryNewToken(input.mint, market, now)));
     }
   }
 
@@ -708,7 +746,10 @@ export function scoreToken(input: ScoreInput): ScoreResult {
       reasons.push(liquidityReason(market.liquidityUsd));
     }
 
-    if (market.poolCreatedAt) reasons.push(ageReason(market.poolCreatedAt, now));
+    if (market.poolCreatedAt) {
+      const age = ageReason(market.poolCreatedAt, now, Boolean(known));
+      if (age) reasons.push(age);
+    }
     else if (scope === "full") {
       reasons.push(
         reason(

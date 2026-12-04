@@ -11,10 +11,10 @@ export function SiteHeader() {
       </Link>
       <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
         <nav aria-label="Primary" className="flex items-center gap-1 text-sm">
-          <Link href="/how-it-works" className="rounded-full px-3 py-2 text-muted hover:text-ink">
+          <Link href="/how-it-works" className="inline-flex min-h-11 items-center rounded-full px-3 text-ink hover:bg-card">
             How it works
           </Link>
-          <Link href="/wallet" className="rounded-full px-3 py-2 font-medium text-ink hover:bg-card">
+          <Link href="/wallet" className="inline-flex min-h-11 items-center rounded-full px-3 font-medium text-ink hover:bg-card">
             Scan my wallet
           </Link>
         </nav>

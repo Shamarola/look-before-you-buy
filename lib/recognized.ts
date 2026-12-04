@@ -50,6 +50,11 @@ export const RECOGNIZED: Record<string, RecognizedToken> = {
     symbol: "JitoSOL",
     note: "This is a widely used receipt for staked SOL. Its price is meant to follow staked Solana, not a new coin.",
   },
+  "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo": {
+    name: "PayPal USD",
+    symbol: "PYUSD",
+    note: "This is PayPal's dollar coin. The company can issue new coins. It also has extra controls that are called out separately when they are turned on.",
+  },
   EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm: {
     name: "dogwifhat",
     symbol: "WIF",

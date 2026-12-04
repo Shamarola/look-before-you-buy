@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   description: "Connect Phantom and get a quick safety read on the Solana tokens you already hold.",
 };
 
-export default function WalletPage() {
-  return <WalletScreen />;
+export default async function WalletPage({ searchParams }: { searchParams: Promise<{ address?: string }> }) {
+  const { address } = await searchParams;
+  return <WalletScreen initialAddress={address} />;
 }

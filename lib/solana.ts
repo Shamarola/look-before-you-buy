@@ -12,13 +12,15 @@ import {
   TOKEN_PROGRAM_ID,
   unpackMint,
 } from "@solana/spl-token";
-import { Connection, PublicKey, type AccountInfo, type ParsedAccountData } from "@solana/web3.js";
+import { Connection, PublicKey, type AccountInfo } from "@solana/web3.js";
 import { EMPTY_EXTENSIONS, type ExtensionFacts, type HolderFact, type OnchainFacts } from "./types";
 
 const BURN_OWNERS = new Set([
   "1nc1nerator11111111111111111111111111111111",
   "11111111111111111111111111111111",
 ]);
+
+const PUBLIC_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"];
 
 const ZERO = PublicKey.default.toBase58();
 
@@ -125,49 +127,80 @@ export async function readMint(connection: Connection, mintAddress: string): Pro
     extensions: extensionsOf(unpacked),
   });
 
-  try {
-    facts.holders = await readHolders(connection, mint, unpacked.supply);
-  } catch {
-    facts.holders = [];
-  }
+  facts.holders = await readHoldersResilient(connection, mint, unpacked.supply);
   return facts;
 }
 
-async function readHolders(connection: Connection, mint: PublicKey, supply: bigint): Promise<HolderFact[]> {
-  if (supply <= BigInt(0)) return [];
-  const largest = await connection.getTokenLargestAccounts(mint);
-  const rows = largest.value.slice(0, 20);
-  if (rows.length === 0) return [];
-  const parsed = await connection.getMultipleParsedAccounts(rows.map((row) => row.address));
-  const byOwner = new Map<string, bigint>();
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
+function retryableRpc(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /429|403|408|500|502|503|504|timeout|timed out|Too Many|block|ECONN|fetch failed|aborted/i.test(message);
+}
+
+async function readHoldersResilient(_primary: Connection, mint: PublicKey, supply: bigint): Promise<HolderFact[]> {
+  const primaryUrl = rpcUrl();
+  const fallback = PUBLIC_RPCS.find((url) => url !== primaryUrl) ?? PUBLIC_RPCS[0];
+  const plan = [
+    { url: primaryUrl, attempts: 2 },
+    ...(fallback && fallback !== primaryUrl ? [{ url: fallback, attempts: 1 }] : []),
+  ];
+  for (const step of plan) {
+    for (let attempt = 0; attempt < step.attempts; attempt += 1) {
+      try {
+        if (attempt > 0) await sleep(200);
+        return await readHoldersAt(step.url, mint, supply);
+      } catch (error) {
+        if (!retryableRpc(error)) return [];
+      }
+    }
+  }
+  return [];
+}
+
+async function rpcCall(url: string, method: string, params: unknown): Promise<unknown> {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(700),
+  });
+  if (!response.ok) throw new Error(`rpc ${response.status}`);
+  const body = (await response.json()) as { result?: unknown; error?: { message?: string } };
+  if (body.error) throw new Error(body.error.message || "rpc error");
+  return body.result;
+}
+
+async function readHoldersAt(url: string, mint: PublicKey, supply: bigint): Promise<HolderFact[]> {
+  if (supply <= BigInt(0)) return [];
+  const largest = (await rpcCall(url, "getTokenLargestAccounts", [mint.toBase58()])) as {
+    value?: { address: string; amount: string }[];
+  };
+  const rows = (largest?.value ?? []).slice(0, 20);
+  if (rows.length === 0) return [];
+  const accounts = (await rpcCall(url, "getMultipleAccounts", [
+    rows.map((row) => row.address),
+    { encoding: "jsonParsed" },
+  ])) as { value?: ({ data?: { parsed?: { info?: { owner?: string } } } } | null)[] };
+  const byOwner = new Map<string, bigint>();
   rows.forEach((row, index) => {
-    const account = parsed.value[index];
-    const owner = account ? ownerFromAccount(account) : null;
+    const owner = accounts.value?.[index]?.data?.parsed?.info?.owner;
     if (!owner) return;
     const amount = BigInt(row.amount);
     byOwner.set(owner, (byOwner.get(owner) ?? BigInt(0)) + amount);
   });
-
   const holders: HolderFact[] = [];
   for (const [owner, amount] of byOwner) {
-    const pct = Number((amount * BigInt(10000)) / supply) / 100;
-    holders.push({ owner, pct, isBurn: BURN_OWNERS.has(owner) });
+    holders.push({
+      owner,
+      pct: Number((amount * BigInt(10000)) / supply) / 100,
+      isBurn: BURN_OWNERS.has(owner),
+    });
   }
   holders.sort((a, b) => b.pct - a.pct);
   return holders.slice(0, 10);
-}
-
-function ownerFromAccount(info: AccountInfo<Buffer | ParsedAccountData>): string | null {
-  const data = info.data;
-  if (typeof data === "object" && data && "parsed" in data) {
-    const parsed = data.parsed as { info?: { owner?: string } };
-    return typeof parsed.info?.owner === "string" ? parsed.info.owner : null;
-  }
-  if (Buffer.isBuffer(data) && data.length >= 64) {
-    return new PublicKey(data.subarray(32, 64)).toBase58();
-  }
-  return null;
 }
 
 export type WalletDraft = {

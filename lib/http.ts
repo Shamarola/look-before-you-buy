@@ -1,9 +1,17 @@
 const hits = new Map<string, number[]>();
 
+/**
+ * Prefer the address Vercel attaches. A caller can spoof `x-forwarded-for`,
+ * so that header is not used for the limit.
+ */
 export function clientIp(request: Request): string {
-  const forwarded = request.headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() || "local";
-  return request.headers.get("x-real-ip") || "local";
+  const vercelForwarded = request.headers.get("x-vercel-forwarded-for");
+  if (vercelForwarded) return vercelForwarded.split(",")[0]?.trim() || "vercel";
+  if (request.headers.get("x-vercel-id")) {
+    const real = request.headers.get("x-real-ip");
+    if (real) return real.trim();
+  }
+  return "local";
 }
 
 export function allowRequest(ip: string, limit = 80, windowMs = 60_000): boolean {

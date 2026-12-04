@@ -5,7 +5,7 @@
   --font-serif: var(--font-fraunces), ui-serif, Georgia, serif;
   --color-paper: #f3eee4;
   --color-ink: #1c1915;
-  --color-muted: #5f584e;
+  --color-muted: #3a342c;
   --color-line: #e3d9c6;
   --color-card: #fffdf8;
   --color-spot: #c2412d;
@@ -23,6 +23,7 @@ html {
 
 body {
   min-height: 100vh;
+  overflow-x: clip;
   background:
     radial-gradient(900px 420px at 110% -10%, rgb(194 65 45 / 14%), transparent 55%),
     radial-gradient(680px 360px at -10% 0%, rgb(14 107 60 / 10%), transparent 50%),

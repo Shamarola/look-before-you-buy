@@ -49,6 +49,7 @@ function market(partial: Partial<MarketFacts> = {}): MarketFacts {
     holderCount: null,
     holderLabels: {},
     topHolders: [],
+    launchpad: null,
     resolvedMint: JUP,
     ...partial,
   };
@@ -99,7 +100,8 @@ describe("scoreToken", () => {
     expect(score.recognized?.symbol).toBe("USDC");
     expect(score.summary.toLowerCase()).toContain("usd coin");
     const titles = score.reasons.map((reason) => reason.title).join(" ");
-    expect(titles).toContain("The issuer can still mint more coins");
+    expect(titles).toContain("The company behind this coin can issue more");
+    expect(score.reasons.find((reason) => reason.id === "mint-authority")?.severity).toBe("good");
     expect(titles).not.toContain("The creator can still mint more coins");
   });
 
@@ -160,6 +162,37 @@ describe("scoreToken", () => {
       now: NOW,
     });
     expect(score.reasons.some((reason) => reason.title === "3 wallets hold 70% of the supply")).toBe(true);
+  });
+
+  it("uses a pool's reserves when the token liquidity field is empty", () => {
+    const score = scoreToken({
+      mint: "5GTJuS52L3XhukUYrfo7evG5hANvzqQu1Pw5eqKApump",
+      onchain: chain({ holders: [] }),
+      market: market({
+        liquidityUsd: 71,
+        poolCreatedAt: new Date(NOW - 2 * 60 * 60 * 1000).toISOString(),
+        priceChange24hPct: -10,
+        volume24hUsd: 50,
+        marketCapUsd: 200,
+        fdvUsd: 200,
+      }),
+      now: NOW,
+    });
+    expect(score.reasons.some((reason) => reason.title.startsWith("Only $71 of liquidity"))).toBe(true);
+    expect(score.reasons.some((reason) => reason.id === "holders-unknown" && reason.severity === "warn")).toBe(true);
+    expect(score.verdict).not.toBe("green");
+  });
+
+  it("does not treat a missing holder list as a warning on a known coin", () => {
+    const score = scoreToken({
+      mint: USDC,
+      onchain: chain({ holders: [] }),
+      market: market(),
+      now: NOW,
+    });
+    const missing = score.reasons.find((reason) => reason.id === "holders-unknown");
+    expect(missing?.severity).toBe("info");
+    expect(missing?.points).toBe(0);
   });
 
   it("never aims the joke at the person reading the verdict", () => {

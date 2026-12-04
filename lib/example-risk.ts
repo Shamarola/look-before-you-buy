@@ -61,6 +61,7 @@ export function exampleMarket(now = Date.now()): MarketFacts {
     holderCount: 180,
     holderLabels: {},
     topHolders: [],
+    launchpad: null,
     resolvedMint: EXAMPLE_MINT,
   };
 }
