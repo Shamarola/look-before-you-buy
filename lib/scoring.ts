@@ -1,0 +1,832 @@
+import { ageFrom, compactUsd } from "./format";
+import { recognizedToken } from "./recognized";
+import type {
+  HolderFact,
+  MarketFacts,
+  OnchainFacts,
+  Reason,
+  ScoreResult,
+  Severity,
+} from "./types";
+
+/**
+ * Rules-based risk score. Higher points mean more risk.
+ * Bands: 0–14 looks okay, 15–39 be careful, 40+ high risk.
+ * Missing data is not treated as a failure of the token while a request
+ * is still in flight (market or chain passed as null).
+ */
+export const POINTS = {
+  mintAuthority: 32,
+  mintAuthorityKnown: 3,
+  freezeAuthority: 22,
+  freezeAuthorityKnown: 3,
+  nonTransferable: 40,
+  permanentDelegate: 30,
+  pausable: 24,
+  defaultFrozen: 18,
+  transferFeeHigh: 22,
+  transferFee: 12,
+  transferHook: 16,
+  mintClose: 4,
+  top1: 20,
+  top3: 16,
+  top1Mild: 10,
+  top10: 8,
+  labeledHolder: 8,
+  liquidityDust: 30,
+  liquidityLow: 18,
+  liquidityThin: 8,
+  ageHour: 24,
+  ageDay: 14,
+  ageWeek: 6,
+  priceCrash: 18,
+  priceDrop: 10,
+  priceSpike: 10,
+  thinVolume: 6,
+  noPool: 16,
+  fdvGap: 12,
+  honeypot: 40,
+  devHoldingHigh: 18,
+  devHolding: 10,
+  greenMax: 14,
+  yellowMax: 39,
+} as const;
+
+export const RULES: { title: string; plain: string; points: string }[] = [
+  {
+    title: "Someone can still mint more coins",
+    plain: "If an unknown creator can create more coins, everyone else's coins can be watered down.",
+    points: `+${POINTS.mintAuthority}`,
+  },
+  {
+    title: "Someone can freeze wallets",
+    plain: "A freeze switch can stop coins from moving, which can stop you from selling.",
+    points: `+${POINTS.freezeAuthority}`,
+  },
+  {
+    title: "Known issuer powers",
+    plain: "For a short list of widely used tokens (such as USDC), minting and freezing are explained as the issuer's normal powers and scored lightly. Other checks still run.",
+    points: `+${POINTS.mintAuthorityKnown} each`,
+  },
+  {
+    title: "Coins cannot be sent",
+    plain: "If the token is non-transferable, you may be unable to sell.",
+    points: `+${POINTS.nonTransferable}`,
+  },
+  {
+    title: "Someone can move coins out of any wallet",
+    plain: "A permanent delegate is allowed to take coins from holders.",
+    points: `+${POINTS.permanentDelegate}`,
+  },
+  {
+    title: "Transfers can be paused",
+    plain: "If someone can pause all transfers, selling can stop.",
+    points: `+${POINTS.pausable}`,
+  },
+  {
+    title: "New wallets start frozen",
+    plain: "You may be unable to move coins until someone unfreezes you.",
+    points: `+${POINTS.defaultFrozen}`,
+  },
+  {
+    title: "A fee is taken when coins move",
+    plain: "A transfer fee comes out of the amount you send or sell. Above 5% is treated more harshly.",
+    points: `+${POINTS.transferFee} to +${POINTS.transferFeeHigh}`,
+  },
+  {
+    title: "An extra program runs on every transfer",
+    plain: "A transfer hook can block a sale or change the amount.",
+    points: `+${POINTS.transferHook}`,
+  },
+  {
+    title: "A few wallets hold most of the supply",
+    plain: "If one wallet holds 40% or more, or three hold 70% or more, they can crash the price by selling. A labeled exchange is scored more gently.",
+    points: `+${POINTS.top10} to +${POINTS.top1}`,
+  },
+  {
+    title: "Thin liquidity",
+    plain: "Liquidity is money sitting in trading pools. Under about $1k is severe, under $10k is high risk, under $50k is a warning.",
+    points: `+${POINTS.liquidityThin} to +${POINTS.liquidityDust}`,
+  },
+  {
+    title: "Very new trading",
+    plain: "Under an hour is severe, under a day is a strong warning, under a week is a mild warning.",
+    points: `+${POINTS.ageWeek} to +${POINTS.ageHour}`,
+  },
+  {
+    title: "A sharp price move",
+    plain: "A drop of 60% or more in a day is severe. A drop of 30% or a jump of 300% is a warning.",
+    points: `+${POINTS.priceDrop} to +${POINTS.priceCrash}`,
+  },
+  {
+    title: "Almost nobody is trading it",
+    plain: "Very low 24 hour volume on a thin pool means a sale can be hard.",
+    points: `+${POINTS.thinVolume}`,
+  },
+  {
+    title: "No trading pool on CoinGecko",
+    plain: "If CoinGecko has no pool, the coin may be brand new or not actually trading.",
+    points: `+${POINTS.noPool}`,
+  },
+  {
+    title: "Full supply value dwarfs today's market",
+    plain: "If the value of every coin is more than 20 times the market size, more coins may still reach the market.",
+    points: `+${POINTS.fdvGap}`,
+  },
+  {
+    title: "Flagged as a honeypot",
+    plain: "CoinGecko says people may be able to buy but not sell.",
+    points: `+${POINTS.honeypot}`,
+  },
+  {
+    title: "The creator still holds a lot",
+    plain: "If the creator's wallets hold 20% or more of the supply, a single seller can move the price. 50% or more is severe.",
+    points: `+${POINTS.devHolding} to +${POINTS.devHoldingHigh}`,
+  },
+];
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
+
+export type ScoreInput = {
+  mint: string;
+  onchain: OnchainFacts | null;
+  market: MarketFacts | null;
+  now?: number;
+  /** Quick wallet rows skip the holder-spread check. */
+  scope?: "full" | "quick";
+};
+
+const RANK: Record<Severity, number> = { bad: 0, warn: 1, info: 2, good: 3 };
+
+function reason(id: string, severity: Severity, title: string, why: string, points: number): Reason {
+  return { id, severity, title, why, points };
+}
+
+function selectReasons(all: Reason[]): Reason[] {
+  const sorted = [...all].sort((a, b) => RANK[a.severity] - RANK[b.severity] || b.points - a.points);
+  if (sorted.length <= 8) return sorted;
+  const serious = sorted.filter((item) => item.severity === "bad" || item.severity === "warn");
+  const rest = sorted.filter((item) => item.severity === "info" || item.severity === "good");
+  const picked = serious.slice(0, 8);
+  for (const item of rest) {
+    if (picked.length >= 8) break;
+    picked.push(item);
+  }
+  return picked.slice(0, 8);
+}
+
+function roundPct(value: number): string {
+  return `${Math.round(value)}%`;
+}
+
+function holdersFromMarket(onchain: OnchainFacts | null, market: MarketFacts | null): OnchainFacts | null {
+  if (!onchain?.isMint) return onchain;
+  const have = onchain.holders.some((holder) => !holder.isBurn && holder.pct > 0);
+  if (have || !market?.topHolders?.length) return onchain;
+  return { ...onchain, holders: market.topHolders };
+}
+
+function activeHolders(holders: HolderFact[]): HolderFact[] {
+  return holders.filter((holder) => !holder.isBurn && holder.pct > 0).sort((a, b) => b.pct - a.pct);
+}
+
+function sumPct(holders: HolderFact[], count: number): number {
+  return holders.slice(0, count).reduce((total, holder) => total + holder.pct, 0);
+}
+
+function concentration(holders: HolderFact[], recognized: boolean): Reason {
+  const ranked = activeHolders(holders);
+  if (ranked.length === 0) {
+    return reason(
+      "holders-unknown",
+      "info",
+      "We couldn't see the biggest wallets",
+      "Public Solana nodes often block the question that lists the biggest wallets. A Pro CoinGecko key fills this in from CoinGecko's holder list. Until then, concentration is unknown, not a pass.",
+      0,
+    );
+  }
+  const top1 = ranked[0];
+  const top3 = sumPct(ranked, 3);
+  const top10 = sumPct(ranked, 10);
+  const labeled = Boolean(top1.label);
+
+  if (!recognized && top1.pct >= 40) {
+    if (labeled) {
+      return reason(
+        "concentration",
+        "warn",
+        `One labeled wallet holds ${roundPct(top1.pct)} of the supply (${top1.label})`,
+        "A named exchange or pool is less worrying than an unnamed wallet, but a share this large can still move the price.",
+        POINTS.labeledHolder,
+      );
+    }
+    return reason(
+      "concentration",
+      "bad",
+      `One wallet holds ${roundPct(top1.pct)} of the supply`,
+      "If that wallet sells, the price can collapse. A trading pool can also sit in this list, which is more normal than a personal wallet.",
+      POINTS.top1,
+    );
+  }
+
+  if (!recognized && top3 >= 70) {
+    return reason(
+      "concentration",
+      "bad",
+      `3 wallets hold ${roundPct(top3)} of the supply`,
+      "If a few wallets sell at once, the price can crash. One of them may be a trading pool, which is normal. The rest may be people.",
+      POINTS.top3,
+    );
+  }
+
+  if (!recognized && top1.pct >= 20) {
+    return reason(
+      "concentration",
+      "warn",
+      `One wallet holds ${roundPct(top1.pct)} of the supply`,
+      "A wallet that size can push the price around if it sells. It might be a trading pool, or it might be a person.",
+      POINTS.top1Mild,
+    );
+  }
+
+  if (!recognized && top10 >= 90) {
+    return reason(
+      "concentration",
+      "warn",
+      `The 10 biggest wallets hold ${roundPct(top10)} of the supply`,
+      "Ownership is tightly packed. A few sellers can dominate the market.",
+      POINTS.top10,
+    );
+  }
+
+  if (recognized) {
+    return reason(
+      "concentration",
+      "good",
+      "Big wallets here are usually exchanges and pools",
+      "Well-known coins often show large holding accounts. Those are commonly trading venues, not one person waiting to sell.",
+      0,
+    );
+  }
+
+  return reason(
+    "concentration",
+    "good",
+    "No single wallet holds a huge share",
+    "The largest wallets we could see don't control most of the coins. This can still change.",
+    0,
+  );
+}
+
+function liquidityReason(liquidity: number): Reason {
+  const money = compactUsd(liquidity);
+  if (liquidity < 1_000) {
+    return reason(
+      "liquidity",
+      "bad",
+      `Only ${money} liquidity, so selling could be very hard`,
+      "Liquidity is the money sitting in trading pools. When it is this small, even a modest sale can crash the price, or fail.",
+      POINTS.liquidityDust,
+    );
+  }
+  if (liquidity < 10_000) {
+    return reason(
+      "liquidity",
+      "bad",
+      `Only ${money} liquidity, so selling could be hard`,
+      "There isn't much money waiting on the other side of a trade. A sale can move the price a lot.",
+      POINTS.liquidityLow,
+    );
+  }
+  if (liquidity < 50_000) {
+    return reason(
+      "liquidity",
+      "warn",
+      `About ${money} liquidity, so a larger sale moves the price`,
+      "You can probably trade a small amount. A bigger sale can get a much worse price than the one on screen.",
+      POINTS.liquidityThin,
+    );
+  }
+  if (liquidity >= 1_000_000) {
+    return reason(
+      "liquidity",
+      "good",
+      `About ${money} liquidity, so buying and selling is usually easy`,
+      "A deep pool means there is real money on both sides. It does not mean the price will stay still.",
+      0,
+    );
+  }
+  return reason(
+    "liquidity",
+    "good",
+    `About ${money} liquidity, a reasonable cushion for small trades`,
+    "There is enough in the pool for ordinary trades. A very large sale can still move the price.",
+    0,
+  );
+}
+
+function ageReason(iso: string, now: number): Reason {
+  const age = ageFrom(iso, now);
+  if (!age) {
+    return reason("age", "info", "We couldn't tell when trading started", "The pool didn't include a creation time.", 0);
+  }
+  if (age.ms < HOUR) {
+    return reason(
+      "age",
+      "bad",
+      age.title,
+      "Brand-new coins are where most sudden losses happen. The price you see may not exist an hour from now.",
+      POINTS.ageHour,
+    );
+  }
+  if (age.ms < DAY) {
+    return reason(
+      "age",
+      "warn",
+      age.title,
+      "Coins this new have very little history. A pretty chart can still fall to zero.",
+      POINTS.ageDay,
+    );
+  }
+  if (age.ms < WEEK) {
+    return reason(
+      "age",
+      "warn",
+      age.title,
+      "A few days of trading is not a long track record. Treat it as new.",
+      POINTS.ageWeek,
+    );
+  }
+  if (age.ms < 30 * DAY) {
+    return reason(
+      "age",
+      "info",
+      age.title,
+      "It has traded for a little while. Age alone doesn't make a coin safe.",
+      0,
+    );
+  }
+  return reason(
+    "age",
+    "good",
+    age.title,
+    "This trading pool is not brand new. Older pools are harder to fake in a hurry, and they can still fall.",
+    0,
+  );
+}
+
+function priceReason(change: number): Reason {
+  const rounded = Math.round(Math.abs(change));
+  if (change <= -60) {
+    return reason(
+      "price",
+      "bad",
+      `Price fell ${rounded}% in 24h`,
+      "A fall this large often means people are rushing out. It can keep falling.",
+      POINTS.priceCrash,
+    );
+  }
+  if (change <= -30) {
+    return reason(
+      "price",
+      "warn",
+      `Price fell ${rounded}% in 24h`,
+      "A drop like this is a sign of stress. Look at the other reasons before you buy the dip.",
+      POINTS.priceDrop,
+    );
+  }
+  if (change >= 300) {
+    return reason(
+      "price",
+      "warn",
+      `Price jumped ${rounded}% in 24h`,
+      "Very fast jumps often fall back. Buying after a spike is how a lot of people lose money.",
+      POINTS.priceSpike,
+    );
+  }
+  if (change >= -10 && change <= 15) {
+    return reason(
+      "price",
+      "good",
+      `Price changed ${change > 0 ? "+" : ""}${Math.round(change * 10) / 10}% in 24h`,
+      "The last day has been fairly calm. Calm is not the same as safe.",
+      0,
+    );
+  }
+  const direction = change >= 0 ? "up" : "down";
+  return reason(
+    "price",
+    "info",
+    `Price is ${direction} ${rounded}% in 24h`,
+    "A normal day can still move. This size of move is not, by itself, a strong warning.",
+    0,
+  );
+}
+
+export function scoreToken(input: ScoreInput): ScoreResult {
+  const now = input.now ?? Date.now();
+  const scope = input.scope ?? "full";
+  const known = recognizedToken(input.mint);
+  const reasons: Reason[] = [];
+  const market = input.market;
+  const onchain = holdersFromMarket(input.onchain, market);
+
+  if (known) {
+    reasons.push(
+      reason("recognized", "info", `This is ${known.name} (${known.symbol})`, known.note, 0),
+    );
+  }
+
+  if (!onchain) {
+    reasons.push(
+      reason(
+        "chain-pending",
+        "info",
+        "Still reading the token on Solana",
+        "Minting, freezing, and wallet concentration come from the blockchain. Those facts are not in yet.",
+        0,
+      ),
+    );
+  } else if (!onchain.found || !onchain.isMint) {
+    reasons.push(
+      reason(
+        "not-a-mint",
+        "warn",
+        "This address is not a token mint",
+        "A mint is the coin's own address. This might be a pool, a wallet, or a typo. We can't judge it as a coin until we find the mint.",
+        0,
+      ),
+    );
+  } else {
+    if (onchain.mintAuthority) {
+      reasons.push(
+        known
+          ? reason(
+              "mint-authority",
+              "info",
+              "The issuer can still mint more coins",
+              `${known.note} Creating more coins is a real power, and for this known token it is expected.`,
+              POINTS.mintAuthorityKnown,
+            )
+          : reason(
+              "mint-authority",
+              "bad",
+              "The creator can still mint more coins",
+              "Minting means creating new coins. If someone can mint more, your share of the supply can shrink and the price can drop.",
+              POINTS.mintAuthority,
+            ),
+      );
+    } else {
+      reasons.push(
+        reason(
+          "mint-authority",
+          "good",
+          "No one can mint more coins",
+          "The switch that creates new coins is off. The supply of this token can't be increased that way.",
+          0,
+        ),
+      );
+    }
+
+    if (onchain.freezeAuthority) {
+      reasons.push(
+        known
+          ? reason(
+              "freeze-authority",
+              "info",
+              "The issuer can freeze coins in specific wallets",
+              "Freezing stops those coins from moving. On this known token, that power belongs to the issuer, and it is still a power someone holds.",
+              POINTS.freezeAuthorityKnown,
+            )
+          : reason(
+              "freeze-authority",
+              "bad",
+              "The creator can freeze wallets",
+              "A freeze can stop coins in a wallet from moving. If that happens, you may be unable to sell.",
+              POINTS.freezeAuthority,
+            ),
+      );
+    } else {
+      reasons.push(
+        reason(
+          "freeze-authority",
+          "good",
+          "No one can freeze wallets",
+          "There is no freeze switch on this token. A creator can't lock your coins in place with one.",
+          0,
+        ),
+      );
+    }
+
+    const ext = onchain.extensions;
+    if (ext.nonTransferable) {
+      reasons.push(
+        reason(
+          "non-transferable",
+          "bad",
+          "These coins cannot be sent to anyone else",
+          "If a coin can't be transferred, you may be unable to sell it or move it to another wallet.",
+          POINTS.nonTransferable,
+        ),
+      );
+    }
+    if (ext.permanentDelegate) {
+      reasons.push(
+        reason(
+          "permanent-delegate",
+          "bad",
+          "Someone can move coins out of any wallet",
+          "A permanent delegate is allowed to take coins without the holder's signature. That can empty a wallet.",
+          POINTS.permanentDelegate,
+        ),
+      );
+    }
+    if (ext.pausable) {
+      reasons.push(
+        reason(
+          "pausable",
+          "bad",
+          "Someone can pause all transfers",
+          "If transfers are paused, buying and selling stop until they turn it back on.",
+          POINTS.pausable,
+        ),
+      );
+    }
+    if (ext.defaultFrozen) {
+      reasons.push(
+        reason(
+          "default-frozen",
+          "bad",
+          "New wallets start frozen",
+          "A new holder may be unable to move coins until someone unfreezes them.",
+          POINTS.defaultFrozen,
+        ),
+      );
+    }
+    if (ext.transferFeeBps != null && ext.transferFeeBps > 0) {
+      const pct = ext.transferFeeBps / 100;
+      const high = ext.transferFeeBps > 500;
+      reasons.push(
+        reason(
+          "transfer-fee",
+          high ? "bad" : "warn",
+          `A ${trimPct(pct)}% fee is taken every time coins move`,
+          "This fee comes out when coins transfer, including many sells. You receive less than the amount you send.",
+          high ? POINTS.transferFeeHigh : POINTS.transferFee,
+        ),
+      );
+    }
+    if (ext.transferHook) {
+      reasons.push(
+        reason(
+          "transfer-hook",
+          "warn",
+          "Every transfer runs an extra program",
+          "That extra program can block a sale, delay it, or take a cut. You can't see what it will do just from the price.",
+          POINTS.transferHook,
+        ),
+      );
+    }
+    if (ext.mintCloseAuthority && !known) {
+      reasons.push(
+        reason(
+          "mint-close",
+          "warn",
+          "Someone can close this token",
+          "A close authority can shut the mint account. That is unusual for a coin people are meant to hold.",
+          POINTS.mintClose,
+        ),
+      );
+    }
+
+    const risky =
+      ext.nonTransferable ||
+      ext.permanentDelegate ||
+      ext.pausable ||
+      ext.defaultFrozen ||
+      ext.transferHook ||
+      (ext.transferFeeBps != null && ext.transferFeeBps > 0);
+    if (!risky) {
+      reasons.push(
+        reason(
+          "extensions",
+          "good",
+          onchain.program === "token2022"
+            ? "No risky extra rules are turned on"
+            : "No extra rules can block a sale",
+          onchain.program === "token2022"
+            ? "This uses Solana's newer token program. The risky extras (a transfer fee, a hook, a freeze-by-default, or a delegate who can take coins) are off."
+            : "This is a standard Solana token. There is no hidden fee or extra program attached to each transfer.",
+          0,
+        ),
+      );
+    }
+
+    if (scope === "full") {
+      reasons.push(concentration(onchain.holders, Boolean(known)));
+    }
+  }
+
+  if (!market) {
+    reasons.push(
+      reason(
+        "market-pending",
+        "info",
+        "Still checking price and trading pools",
+        "Price, liquidity, and age come from CoinGecko. They are not in yet, so this is an early read.",
+        0,
+      ),
+    );
+  } else if (!market.available) {
+    if (market.reason === "NO_API_KEY") {
+      reasons.push(
+        reason(
+          "market-key",
+          "info",
+          "Price and trading pools aren't in this check",
+          "Those numbers come from CoinGecko, and they aren't available right now. This look is only from the blockchain.",
+          0,
+        ),
+      );
+    } else if (market.reason === "NOT_FOUND") {
+      reasons.push(
+        reason(
+          "no-pool",
+          "warn",
+          "CoinGecko has no trading pool for this coin yet",
+          "It may be brand new, already dead, or not a coin people can trade. Without a pool, selling can be impossible.",
+          POINTS.noPool,
+        ),
+      );
+    } else if (market.reason === "RATE_LIMIT") {
+      reasons.push(
+        reason(
+          "market-rate",
+          "info",
+          "CoinGecko is busy, so market numbers are missing",
+          "Try again in a minute. The blockchain checks above do not depend on this.",
+          0,
+        ),
+      );
+    } else {
+      reasons.push(
+        reason(
+          "market-down",
+          "info",
+          "Market data didn't load",
+          market.message || "CoinGecko didn't answer. Try the check again in a moment.",
+          0,
+        ),
+      );
+    }
+  } else {
+    if (market.honeypot) {
+      reasons.push(
+        reason(
+          "honeypot",
+          "bad",
+          "CoinGecko flagged this as a honeypot",
+          "A honeypot is a coin you may be able to buy but not sell. Treat that flag as a stop sign.",
+          POINTS.honeypot,
+        ),
+      );
+    }
+
+    if (market.liquidityUsd == null) {
+      reasons.push(
+        reason(
+          "liquidity-unknown",
+          "info",
+          "Liquidity wasn't included in the market data",
+          "Without it, we can't tell how easy it is to sell.",
+          0,
+        ),
+      );
+    } else {
+      reasons.push(liquidityReason(market.liquidityUsd));
+    }
+
+    if (market.poolCreatedAt) reasons.push(ageReason(market.poolCreatedAt, now));
+    else if (scope === "full") {
+      reasons.push(
+        reason(
+          "age-unknown",
+          "info",
+          "We couldn't tell when trading started",
+          "CoinGecko didn't include a pool creation time for this coin.",
+          0,
+        ),
+      );
+    }
+
+    if (market.priceChange24hPct != null) reasons.push(priceReason(market.priceChange24hPct));
+
+    if (
+      market.volume24hUsd != null &&
+      market.volume24hUsd < 1_000 &&
+      market.liquidityUsd != null &&
+      market.liquidityUsd < 100_000
+    ) {
+      reasons.push(
+        reason(
+          "volume",
+          "warn",
+          "Very few people traded this in the last day",
+          "Low trading on a thin pool means you might not find a buyer at the price you see.",
+          POINTS.thinVolume,
+        ),
+      );
+    }
+
+    if (
+      market.marketCapUsd != null &&
+      market.fdvUsd != null &&
+      market.marketCapUsd > 0 &&
+      market.fdvUsd > market.marketCapUsd * 20
+    ) {
+      reasons.push(
+        reason(
+          "fdv",
+          "warn",
+          "The value of the full supply is far above today's market",
+          "Fully diluted value is the price times every coin that exists. When it dwarfs the market size, more coins may still reach the market and push the price down.",
+          POINTS.fdvGap,
+        ),
+      );
+    }
+
+    if (market.developerHoldingPct != null && market.developerHoldingPct >= 20 && !known) {
+      const high = market.developerHoldingPct >= 50;
+      reasons.push(
+        reason(
+          "dev-holding",
+          high ? "bad" : "warn",
+          `The creator's wallets still hold about ${roundPct(market.developerHoldingPct)}`,
+          "If the creator sells that pile, the price can drop fast. There is nothing that forces them to keep holding.",
+          high ? POINTS.devHoldingHigh : POINTS.devHolding,
+        ),
+      );
+    }
+  }
+
+  const selected = selectReasons(reasons);
+  const points = reasons.reduce((total, item) => total + item.points, 0);
+  const chainReady = Boolean(onchain?.found && onchain.isMint);
+  const marketReady = Boolean(market?.available);
+  const waiting = !input.onchain || !input.market;
+  const partial = waiting || !chainReady || !marketReady;
+  const confidence: ScoreResult["confidence"] = chainReady && marketReady ? "high" : chainReady || marketReady ? "medium" : "low";
+
+  let verdict: ScoreResult["verdict"] = "red";
+  if (points <= POINTS.greenMax) verdict = "green";
+  else if (points <= POINTS.yellowMax) verdict = "yellow";
+
+  return {
+    verdict,
+    points,
+    summary: summaryFor(verdict, waiting, partial, known?.name ?? null),
+    reasons: selected,
+    confidence,
+    partial,
+    waiting,
+    recognized: known,
+  };
+}
+
+function trimPct(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return String(rounded);
+}
+
+function summaryFor(verdict: ScoreResult["verdict"], waiting: boolean, partial: boolean, knownName: string | null): string {
+  if (waiting && verdict === "green") {
+    return "So far, nothing major jumped out. This can change when the rest of the data arrives.";
+  }
+  if (waiting && verdict === "yellow") {
+    return "Something already deserves a careful look, and the rest of the data is still arriving.";
+  }
+  if (waiting) {
+    return "This already looks high risk, and the rest of the data is still arriving.";
+  }
+  if (verdict === "green" && knownName && !partial) {
+    return `This is ${knownName}, a widely used token. Nothing unusual jumped out. This is still not a guarantee.`;
+  }
+  if (verdict === "green" && partial) {
+    return "From what we could read, nothing major jumped out. Part of the picture is missing, so this is not a full check.";
+  }
+  if (verdict === "green") {
+    return "Nothing major jumped out. Read the details below. This is still not a guarantee.";
+  }
+  if (verdict === "yellow") {
+    return "There is at least one thing that can cost you money. Read the reasons before you decide.";
+  }
+  return "This looks high risk. Coins with these warning signs are where people often lose money.";
+}
+
+export function verdictLabel(verdict: ScoreResult["verdict"]): string {
+  if (verdict === "green") return "Looks okay";
+  if (verdict === "yellow") return "Be careful";
+  return "High risk";
+}

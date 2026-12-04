@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+import { exampleMarket, exampleOnchain, EXAMPLE_MINT } from "./example-risk";
+import { scoreToken, POINTS, verdictLabel } from "./scoring";
+import { EMPTY_EXTENSIONS, type MarketFacts, type OnchainFacts } from "./types";
+
+const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const NOW = Date.UTC(2026, 11, 4, 18, 0, 0);
+
+function chain(partial: Partial<OnchainFacts> = {}): OnchainFacts {
+  return {
+    found: true,
+    isMint: true,
+    program: "spl",
+    decimals: 6,
+    supplyRaw: "1000000000000",
+    mintAuthority: null,
+    freezeAuthority: null,
+    extensions: { ...EMPTY_EXTENSIONS },
+    holders: [
+      { owner: "a", pct: 4, isBurn: false },
+      { owner: "b", pct: 3, isBurn: false },
+      { owner: "c", pct: 2, isBurn: false },
+    ],
+    ...partial,
+  };
+}
+
+function market(partial: Partial<MarketFacts> = {}): MarketFacts {
+  return {
+    available: true,
+    name: "Example",
+    symbol: "EX",
+    imageUrl: null,
+    decimals: 6,
+    priceUsd: 1,
+    marketCapUsd: 50_000_000,
+    fdvUsd: 50_000_000,
+    liquidityUsd: 2_000_000,
+    volume24hUsd: 400_000,
+    priceChange24hPct: 0.4,
+    poolCreatedAt: new Date(NOW - 400 * 24 * 60 * 60 * 1000).toISOString(),
+    pools: [],
+    candles: [],
+    coingeckoCoinId: null,
+    description: null,
+    honeypot: null,
+    developerHoldingPct: null,
+    holderCount: null,
+    holderLabels: {},
+    topHolders: [],
+    resolvedMint: JUP,
+    ...partial,
+  };
+}
+
+describe("scoreToken", () => {
+  it("scores a calm, locked, liquid token as looks okay", () => {
+    const score = scoreToken({ mint: JUP, onchain: chain(), market: market(), now: NOW });
+    expect(score.verdict).toBe("green");
+    expect(verdictLabel(score.verdict)).toBe("Looks okay");
+    expect(score.reasons.some((reason) => reason.title === "No one can mint more coins")).toBe(true);
+    expect(score.reasons.length).toBeGreaterThanOrEqual(4);
+    expect(score.reasons.length).toBeLessThanOrEqual(8);
+    expect(score.partial).toBe(false);
+  });
+
+  it("describes a risky coin in plain language and ranks bad news first", () => {
+    const score = scoreToken({
+      mint: EXAMPLE_MINT,
+      onchain: exampleOnchain(),
+      market: exampleMarket(NOW),
+      now: NOW,
+    });
+    expect(score.verdict).toBe("red");
+    const titles = score.reasons.map((reason) => reason.title);
+    expect(titles).toContain("The creator can still mint more coins");
+    expect(titles).toContain("3 wallets hold 70% of the supply");
+    expect(titles).toContain("Created 2 hours ago");
+    expect(titles).toContain("Only $4k liquidity, so selling could be hard");
+    expect(titles).toContain("Price fell 60% in 24h");
+    const rank = { bad: 0, warn: 1, info: 2, good: 3 };
+    const ranks = score.reasons.map((reason) => rank[reason.severity]);
+    expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
+    expect(score.reasons.length).toBeLessThanOrEqual(8);
+  });
+
+  it("explains issuer powers on a known dollar coin without calling it a random creator", () => {
+    const score = scoreToken({
+      mint: USDC,
+      onchain: chain({
+        mintAuthority: "circle-mint",
+        freezeAuthority: "circle-freeze",
+      }),
+      market: market({ name: "USD Coin", symbol: "USDC", priceUsd: 1, priceChange24hPct: 0 }),
+      now: NOW,
+    });
+    expect(score.verdict).not.toBe("red");
+    expect(score.recognized?.symbol).toBe("USDC");
+    expect(score.summary.toLowerCase()).toContain("usd coin");
+    const titles = score.reasons.map((reason) => reason.title).join(" ");
+    expect(titles).toContain("The issuer can still mint more coins");
+    expect(titles).not.toContain("The creator can still mint more coins");
+  });
+
+  it("treats a non-transferable token as high risk", () => {
+    const score = scoreToken({
+      mint: "unknownmint",
+      onchain: chain({
+        program: "token2022",
+        extensions: { ...EMPTY_EXTENSIONS, nonTransferable: true },
+      }),
+      market: market(),
+      now: NOW,
+    });
+    expect(score.points).toBeGreaterThanOrEqual(POINTS.nonTransferable);
+    expect(score.verdict).toBe("red");
+    expect(score.reasons.some((reason) => reason.title.includes("cannot be sent"))).toBe(true);
+  });
+
+  it("does not punish missing market data while it is still loading", () => {
+    const score = scoreToken({ mint: JUP, onchain: chain(), market: null, now: NOW });
+    expect(score.partial).toBe(true);
+    expect(score.verdict).toBe("green");
+    expect(score.reasons.some((reason) => reason.id === "liquidity")).toBe(false);
+    expect(score.summary.toLowerCase()).toContain("so far");
+  });
+
+  it("warns when CoinGecko has no pool, and explains a missing key without inventing a price", () => {
+    const missing = scoreToken({
+      mint: "unknownmint",
+      onchain: chain(),
+      market: market({ available: false, reason: "NOT_FOUND", liquidityUsd: null, poolCreatedAt: null, priceChange24hPct: null }),
+      now: NOW,
+    });
+    expect(missing.verdict).not.toBe("green");
+    expect(missing.reasons.some((reason) => reason.title.includes("no trading pool"))).toBe(true);
+
+    const noKey = scoreToken({
+      mint: JUP,
+      onchain: chain(),
+      market: market({ available: false, reason: "NO_API_KEY", liquidityUsd: null }),
+      now: NOW,
+    });
+    expect(noKey.reasons.some((reason) => reason.id === "market-key")).toBe(true);
+    expect(noKey.points).toBeLessThan(POINTS.noPool);
+  });
+
+  it("uses CoinGecko holders when the chain list is empty", () => {
+    const score = scoreToken({
+      mint: "unknownmint",
+      onchain: chain({ holders: [] }),
+      market: market({
+        topHolders: [
+          { owner: "a", pct: 30, isBurn: false },
+          { owner: "b", pct: 25, isBurn: false },
+          { owner: "c", pct: 15, isBurn: false },
+        ],
+      }),
+      now: NOW,
+    });
+    expect(score.reasons.some((reason) => reason.title === "3 wallets hold 70% of the supply")).toBe(true);
+  });
+
+  it("never aims the joke at the person reading the verdict", () => {
+    const samples = [
+      scoreToken({ mint: JUP, onchain: chain(), market: market(), now: NOW }),
+      scoreToken({ mint: EXAMPLE_MINT, onchain: exampleOnchain(), market: exampleMarket(NOW), now: NOW }),
+      scoreToken({ mint: USDC, onchain: chain({ mintAuthority: "x", freezeAuthority: "y" }), market: market(), now: NOW }),
+    ];
+    for (const score of samples) {
+      const text = `${score.summary} ${score.reasons.map((reason) => `${reason.title} ${reason.why}`).join(" ")}`.toLowerCase();
+      expect(text).not.toContain("sucker");
+      expect(text).not.toContain("you idiot");
+    }
+  });
+});
