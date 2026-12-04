@@ -65,7 +65,7 @@ async function loadToken(mint: string, tryTopHolders: boolean, started = Date.no
   const preview = normalizeTokenMarket({ tokenBody: token.body, infoBody: info.ok ? info.body : null, resolvedMint: mint });
   const topPool = [...preview.pools].sort((a, b) => (b.reserveUsd ?? 0) - (a.reserveUsd ?? 0))[0];
 
-  const [ohlcv, holders, coin] = await Promise.all([
+  const [ohlcv, holders, coin, holderChart] = await Promise.all([
     topPool
       ? cgGet(`/onchain/networks/solana/pools/${topPool.address}/ohlcv/hour?aggregate=1&limit=48&currency=usd`, 60_000)
       : Promise.resolve(null),
@@ -78,6 +78,9 @@ async function loadToken(mint: string, tryTopHolders: boolean, started = Date.no
           5 * 60_000,
         )
       : Promise.resolve(null),
+    tryTopHolders
+      ? cgGet(`/onchain/networks/solana/tokens/${mint}/holders_chart?timeframe=7d`, 10 * 60_000)
+      : Promise.resolve(null),
   ]);
 
   const market = normalizeTokenMarket({
@@ -85,6 +88,7 @@ async function loadToken(mint: string, tryTopHolders: boolean, started = Date.no
     infoBody: info.ok ? info.body : null,
     ohlcvBody: ohlcv && ohlcv.ok ? ohlcv.body : null,
     holdersBody: holders && holders.ok ? holders.body : null,
+    holdersChartBody: holderChart && holderChart.ok ? holderChart.body : null,
     coinBody: coin && coin.ok ? coin.body : null,
     resolvedMint: mint,
   });

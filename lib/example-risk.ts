@@ -38,6 +38,14 @@ export function exampleMarket(now = Date.now()): MarketFacts {
     liquidityUsd: 4_000,
     volume24hUsd: 800,
     priceChange24hPct: -60,
+    priceChange7dPct: null,
+    liquidityChange7dPct: null,
+    holderChange7dPct: null,
+    sellTaxPct: null,
+    buyTaxPct: null,
+    isMintable: null,
+    lpLock: "unknown",
+    trade: null,
     poolCreatedAt: new Date(now - TWO_HOURS).toISOString(),
     pools: [
       {

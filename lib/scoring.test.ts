@@ -39,6 +39,14 @@ function market(partial: Partial<MarketFacts> = {}): MarketFacts {
     liquidityUsd: 2_000_000,
     volume24hUsd: 400_000,
     priceChange24hPct: 0.4,
+    priceChange7dPct: null,
+    liquidityChange7dPct: null,
+    holderChange7dPct: null,
+    sellTaxPct: null,
+    buyTaxPct: null,
+    isMintable: null,
+    lpLock: "unknown",
+    trade: null,
     poolCreatedAt: new Date(NOW - 400 * 24 * 60 * 60 * 1000).toISOString(),
     pools: [],
     candles: [],
@@ -193,6 +201,47 @@ describe("scoreToken", () => {
     const missing = score.reasons.find((reason) => reason.id === "holders-unknown");
     expect(missing?.severity).toBe("info");
     expect(missing?.points).toBe(0);
+  });
+
+  it("flags a honeypot, a high sell fee, one-sided selling, and a liquidity drain", () => {
+    const score = scoreToken({
+      mint: "unknownmint",
+      onchain: chain(),
+      market: market({
+        honeypot: true,
+        sellTaxPct: 15,
+        liquidityUsd: 20_000,
+        volume24hUsd: 900_000,
+        liquidityChange7dPct: -70,
+        trade: {
+          buys24h: 10,
+          sells24h: 80,
+          buyers24h: 4,
+          sellers24h: 20,
+          traders24h: 12,
+          buys1h: 1,
+          sells1h: 20,
+        },
+      }),
+      now: NOW,
+    });
+    const titles = score.reasons.map((reason) => reason.title);
+    expect(titles).toContain("You may not be able to sell");
+    expect(titles.some((title) => title.includes("15%") && title.includes("sell"))).toBe(true);
+    expect(titles).toContain("Far more people are selling than buying");
+    expect(titles.some((title) => title.includes("strangely busy"))).toBe(true);
+    expect(titles.some((title) => title.includes("fell about 70%"))).toBe(true);
+    expect(score.verdict).toBe("red");
+  });
+
+  it("treats an unknown honeypot flag as no signal", () => {
+    const score = scoreToken({
+      mint: JUP,
+      onchain: chain(),
+      market: market({ honeypot: null, sellTaxPct: 0 }),
+      now: NOW,
+    });
+    expect(score.reasons.some((reason) => reason.id === "honeypot" || reason.id === "sell-tax")).toBe(false);
   });
 
   it("never aims the joke at the person reading the verdict", () => {

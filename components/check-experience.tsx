@@ -7,6 +7,7 @@ import { isPubkey } from "@/lib/parse-mint";
 import { rememberCheck } from "@/lib/recent";
 import { recognizedToken } from "@/lib/recognized";
 import { scoreToken } from "@/lib/scoring";
+import type { TokenIdentity } from "@/lib/token-identity";
 import type { FxRates, MarketFacts, OnchainFacts } from "@/lib/types";
 import { CheckForm } from "./check-form";
 import { ReportView } from "./report-view";
@@ -26,6 +27,7 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
   const [note, setNote] = useState<string | null>(null);
   const [firstMs, setFirstMs] = useState<number | null>(null);
   const [fullMs, setFullMs] = useState<number | null>(null);
+  const [identity, setIdentity] = useState<TokenIdentity | null>(null);
 
   useEffect(() => {
     setActiveMint(address);
@@ -123,21 +125,35 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
   }, [address, lookup, attempt, router]);
 
   useEffect(() => {
-    if (!market && !onchain) return;
+    if (!isPubkey(activeMint)) return;
+    const controller = new AbortController();
+    setIdentity(null);
+    fetch(`/api/identity/${activeMint}`, { signal: controller.signal })
+      .then(async (response) => (await response.json()) as { identity?: TokenIdentity })
+      .then((body) => {
+        if (body.identity) setIdentity(body.identity);
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [activeMint]);
+
+  useEffect(() => {
+    if (!market && !onchain && !identity) return;
     const score = scoreToken({ mint: activeMint, onchain, market, scope: "full" });
     const known = recognizedToken(activeMint);
-    const symbol = market?.symbol || known?.symbol || null;
-    if (!symbol && !market?.name) return;
+    const symbol = market?.symbol || identity?.symbol || known?.symbol || null;
+    const name = market?.name || identity?.name || known?.name || null;
+    if (!symbol && !name) return;
     if (onchain && !onchain.isMint) return;
     rememberCheck({
       mint: activeMint,
       symbol,
-      name: market?.name || known?.name || null,
+      name,
       verdict: score.verdict,
       at: Date.now(),
     });
-    if (symbol) document.title = `${symbol} check · Spot the Sucker`;
-  }, [activeMint, market, onchain]);
+    document.title = `${symbol || name || "Token"} check · Spot the Sucker`;
+  }, [activeMint, market, onchain, identity]);
 
   if (!isPubkey(address)) {
     return (
@@ -166,6 +182,7 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
         fullMs={fullMs}
         chainError={chainError}
         note={note}
+        identity={identity}
       />
       {chainError || (market && !market.available && market.reason !== "NO_API_KEY") ? (
         <div className="mx-auto max-w-3xl px-5">

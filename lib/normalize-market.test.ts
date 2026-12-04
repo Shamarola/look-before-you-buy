@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candlesFromOhlcv, normalizeTokenMarket, pickMintFromPoolPayload } from "./normalize-market";
+import { candlesFromOhlcv, holderChangePercent, normalizeTokenMarket, parseTaxPercent, pickMintFromPoolPayload } from "./normalize-market";
 
 const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
 const WSOL = "So11111111111111111111111111111111111111112";
@@ -133,5 +133,63 @@ describe("normalizeTokenMarket", () => {
       ],
     });
     expect(picked).toEqual({ mint: JUP, symbol: "JUP", name: "Jupiter" });
+  });
+
+  it("reads honeypot, sell tax, and pool buy/sell counts from documented shapes", () => {
+    expect(parseTaxPercent("0.15")).toBeCloseTo(15);
+    expect(parseTaxPercent("unknown")).toBeNull();
+    const market = normalizeTokenMarket({
+      tokenBody: {
+        data: {
+          attributes: {
+            address: JUP,
+            name: "Jupiter",
+            symbol: "JUP",
+            price_usd: "0.2",
+            total_reserve_in_usd: "100000",
+          },
+        },
+        included: [
+          {
+            type: "pool",
+            attributes: {
+              address: "Pool111111111111111111111111111111111111111",
+              name: "JUP / SOL",
+              reserve_in_usd: "100000",
+              pool_created_at: "2024-01-01T00:00:00Z",
+              locked_liquidity_percentage: "95",
+              transactions: {
+                h1: { buys: 2, sells: 20, buyers: 1, sellers: 8, unique_traders: 8 },
+                h24: { buys: 10, sells: 40, buyers: 4, sellers: 18, unique_traders: 20 },
+              },
+            },
+          },
+        ],
+      },
+      infoBody: {
+        data: {
+          attributes: {
+            is_honeypot: "unknown",
+            sell_tax: "0.12",
+            buy_tax: "",
+            is_mintable: "no",
+          },
+        },
+      },
+      holdersChartBody: {
+        data: { attributes: { holders_list: [[1, 1000], [2, 700]] } },
+      },
+      coinBody: { market_data: { price_change_percentage_7d: -12.5 } },
+    });
+    expect(market.honeypot).toBeNull();
+    expect(market.sellTaxPct).toBeCloseTo(12);
+    expect(market.buyTaxPct).toBeNull();
+    expect(market.isMintable).toBe(false);
+    expect(market.lpLock).toBe("locked");
+    expect(market.trade?.sells24h).toBe(40);
+    expect(market.trade?.buys24h).toBe(10);
+    expect(market.priceChange7dPct).toBeCloseTo(-12.5);
+    expect(holderChangePercent({ data: { attributes: { holders_list: [[1, 1000], [2, 700]] } } })).toBeCloseTo(-30);
+    expect(market.holderChange7dPct).toBeCloseTo(-30);
   });
 });

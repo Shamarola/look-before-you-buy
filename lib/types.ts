@@ -59,6 +59,18 @@ export type Candle = {
 
 export type MarketFailure = "NO_API_KEY" | "NOT_FOUND" | "RATE_LIMIT" | "UPSTREAM";
 
+export type LpLock = "locked" | "unlocked" | "unknown";
+
+export type TradeFlow = {
+  buys24h: number;
+  sells24h: number;
+  buyers24h: number;
+  sellers24h: number;
+  traders24h: number;
+  buys1h: number;
+  sells1h: number;
+};
+
 export type MarketFacts = {
   available: boolean;
   reason?: MarketFailure;
@@ -73,6 +85,14 @@ export type MarketFacts = {
   liquidityUsd: number | null;
   volume24hUsd: number | null;
   priceChange24hPct: number | null;
+  priceChange7dPct: number | null;
+  liquidityChange7dPct: number | null;
+  holderChange7dPct: number | null;
+  sellTaxPct: number | null;
+  buyTaxPct: number | null;
+  isMintable: boolean | null;
+  lpLock: LpLock;
+  trade: TradeFlow | null;
   poolCreatedAt: string | null;
   pools: PoolFact[];
   candles: Candle[];
@@ -131,6 +151,14 @@ export function emptyMarket(partial?: Partial<MarketFacts>): MarketFacts {
     liquidityUsd: null,
     volume24hUsd: null,
     priceChange24hPct: null,
+    priceChange7dPct: null,
+    liquidityChange7dPct: null,
+    holderChange7dPct: null,
+    sellTaxPct: null,
+    buyTaxPct: null,
+    isMintable: null,
+    lpLock: "unknown",
+    trade: null,
     poolCreatedAt: null,
     pools: [],
     candles: [],

@@ -49,6 +49,12 @@ export const POINTS = {
   devHoldingHigh: 18,
   devHolding: 10,
   holdersUnknownNew: 12,
+  sellTax: 12,
+  sellTaxHigh: 22,
+  sellPressure: 10,
+  washVolume: 10,
+  unlockedLp: 10,
+  liquidityDrain: 22,
   greenMax: 14,
   yellowMax: 39,
 } as const;
@@ -138,6 +144,31 @@ export const RULES: { title: string; plain: string; points: string }[] = [
     title: "Full supply value dwarfs today's market",
     plain: "If the value of every coin is more than 20 times the market size, more coins may still reach the market.",
     points: `+${POINTS.fdvGap}`,
+  },
+  {
+    title: "A sell fee above 10%",
+    plain: "If more than 10% is taken when you sell, that is a caution. A huge fee can mean you barely get anything back.",
+    points: `+${POINTS.sellTax} to +${POINTS.sellTaxHigh}`,
+  },
+  {
+    title: "Far more selling than buying",
+    plain: "When sells dwarf buys, people are leaving. That can keep pushing the price down.",
+    points: `+${POINTS.sellPressure}`,
+  },
+  {
+    title: "Trading looks strangely busy",
+    plain: "Huge volume on a small pool with few traders can be wash trading. The activity may not be real demand.",
+    points: `+${POINTS.washVolume}`,
+  },
+  {
+    title: "Pool money can be pulled",
+    plain: "If the trading pool is unlocked on a new coin, the people who added the money can take it back.",
+    points: `+${POINTS.unlockedLp}`,
+  },
+  {
+    title: "Pool money fell hard this week",
+    plain: "A large drop in liquidity means it is getting harder to sell.",
+    points: `+${POINTS.liquidityDrain}`,
   },
   {
     title: "Flagged as a honeypot",
@@ -725,9 +756,143 @@ export function scoreToken(input: ScoreInput): ScoreResult {
         reason(
           "honeypot",
           "bad",
-          "CoinGecko flagged this as a honeypot",
-          "A honeypot is a coin you may be able to buy but not sell. Treat that flag as a stop sign.",
+          "You may not be able to sell",
+          "CoinGecko flagged this coin as a honeypot. That means a buy can go through and a sell can fail. Treat it as a stop sign.",
           POINTS.honeypot,
+        ),
+      );
+    }
+
+    if (market.sellTaxPct != null && market.sellTaxPct > 10) {
+      const high = market.sellTaxPct >= 50;
+      reasons.push(
+        reason(
+          "sell-tax",
+          high ? "bad" : "warn",
+          `About ${Math.round(market.sellTaxPct)}% is taken when you sell`,
+          high
+            ? "A fee this large can leave you with little or nothing when you try to sell."
+            : "A fee above 10% comes out of what you receive. The price on screen is not what you keep.",
+          high ? POINTS.sellTaxHigh : POINTS.sellTax,
+        ),
+      );
+    }
+
+    if (market.buyTaxPct != null && market.buyTaxPct > 10) {
+      reasons.push(
+        reason(
+          "buy-tax",
+          "warn",
+          `About ${Math.round(market.buyTaxPct)}% is taken when you buy`,
+          "You receive fewer coins than the price suggests, because a fee is taken on the way in.",
+          POINTS.sellTax,
+        ),
+      );
+    }
+
+    const trade = market.trade;
+    const heavyDay = trade && trade.sells24h >= 25 && trade.sells24h > trade.buys24h * 2.5 && trade.sellers24h > trade.buyers24h;
+    const heavyHour = trade && trade.sells1h >= 15 && trade.sells1h > trade.buys1h * 3;
+    if (heavyDay || heavyHour) {
+      reasons.push(
+        reason(
+          "sell-pressure",
+          "warn",
+          heavyHour && !heavyDay ? "Selling picked up in the last hour" : "Far more people are selling than buying",
+          "When sells dwarf buys, the price often keeps falling. Look at whether anyone is still buying.",
+          POINTS.sellPressure,
+        ),
+      );
+    }
+
+    const traders = trade?.traders24h ?? 0;
+    if (
+      market.liquidityUsd != null &&
+      market.liquidityUsd > 0 &&
+      market.liquidityUsd < 200_000 &&
+      market.volume24hUsd != null &&
+      market.volume24hUsd / market.liquidityUsd >= 30 &&
+      traders > 0 &&
+      traders < 25
+    ) {
+      reasons.push(
+        reason(
+          "wash",
+          "warn",
+          "Trading looks strangely busy for the size of this pool",
+          "A lot of volume from very few people can be the same coins traded back and forth. That activity can vanish.",
+          POINTS.washVolume,
+        ),
+      );
+    }
+
+    if (market.lpLock === "locked") {
+      reasons.push(
+        reason(
+          "lp-locked",
+          "good",
+          "The trading money is locked or burned",
+          "Locked or burned liquidity is harder for the creator to pull out all at once. It can still fall in value.",
+          0,
+        ),
+      );
+    } else if (market.lpLock === "unlocked" && isVeryNewToken(input.mint, market, now)) {
+      reasons.push(
+        reason(
+          "lp-unlocked",
+          "warn",
+          "The people who added the trading money could take it back",
+          "On a new coin, an unlocked pool means the money you would sell into can disappear.",
+          POINTS.unlockedLp,
+        ),
+      );
+    }
+
+    if (market.liquidityChange7dPct != null && market.liquidityChange7dPct <= -40) {
+      const severe = market.liquidityChange7dPct <= -70;
+      reasons.push(
+        reason(
+          "liquidity-drain",
+          severe ? "bad" : "warn",
+          `The money in the pool fell about ${Math.round(Math.abs(market.liquidityChange7dPct))}% this week`,
+          "Less money in the pool means selling gets harder and the price can gap down.",
+          severe ? POINTS.liquidityDrain : POINTS.sellTax,
+        ),
+      );
+    }
+
+    if (market.priceChange7dPct != null && market.priceChange7dPct <= -30) {
+      reasons.push(
+        reason(
+          "price-7d",
+          market.priceChange7dPct <= -60 ? "bad" : "warn",
+          `The price fell about ${Math.round(Math.abs(market.priceChange7dPct))}% this week`,
+          "A week-long slide is a sign people have been leaving, not a one-hour wobble.",
+          market.priceChange7dPct <= -60 ? POINTS.priceCrash : POINTS.priceDrop,
+        ),
+      );
+    }
+
+    if (market.holderChange7dPct != null && market.holderChange7dPct <= -30) {
+      reasons.push(
+        reason(
+          "holders-down",
+          "warn",
+          `The number of holders fell about ${Math.round(Math.abs(market.holderChange7dPct))}% this week`,
+          "Fewer wallets holding the coin often means people are getting out.",
+          POINTS.sellPressure,
+        ),
+      );
+    }
+
+    if (market.coingeckoCoinId && market.poolCreatedAt && !isVeryNewToken(input.mint, market, now)) {
+      reasons.push(
+        reason(
+          "listed",
+          "good",
+          "This coin is listed on CoinGecko and is not brand new",
+          "A listing and some trading history are a small plus. They do not make a coin safe.",
+          0,
         ),
       );
     }

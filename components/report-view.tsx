@@ -4,7 +4,9 @@ import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
 import { scoreToken, verdictLabel } from "@/lib/scoring";
+import { formatTokenTitle, mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
 import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
+import { TokenAvatar } from "./token-avatar";
 import { useEffect, useMemo, useState } from "react";
 import { useCurrency } from "./currency";
 import { Attribution } from "./attribution";
@@ -34,6 +36,7 @@ export function ReportView({
   fullMs,
   chainError,
   note,
+  identity = null,
   mode = "live",
 }: {
   mint: string;
@@ -45,6 +48,7 @@ export function ReportView({
   fullMs?: number | null;
   chainError?: string | null;
   note?: string | null;
+  identity?: TokenIdentity | null;
   mode?: "live" | "example";
 }) {
   const { currency } = useCurrency();
@@ -56,8 +60,16 @@ export function ReportView({
   const scoredOnchain = useMemo(() => mergeLabels(onchain, market), [onchain, market]);
   const ready = Boolean(scoredOnchain || market);
   const score = ready ? scoreToken({ mint, onchain: scoredOnchain, market, now, scope: "full" }) : null;
-  const name = market?.name || known?.name || "This token";
-  const symbol = market?.symbol || known?.symbol || "";
+  const shown = mergeTokenIdentity({
+    coingecko: market?.name || market?.symbol || market?.imageUrl
+      ? { name: market?.name ?? null, symbol: market?.symbol ?? null, imageUrl: market?.imageUrl ?? null }
+      : null,
+    onchain: identity,
+    recognized: known,
+  });
+  const name = shown.name;
+  const symbol = shown.symbol;
+  const title = formatTokenTitle(name, symbol);
   const holders = scoredOnchain?.holders ?? [];
 
   if (onchain && onchain.found && !onchain.isMint) {
@@ -112,17 +124,9 @@ export function ReportView({
       ) : null}
 
       <header className="mt-5 flex items-center gap-3">
-        {market?.imageUrl ? (
-          // Coin logos are remote and tiny; a plain img avoids the image optimizer.
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={market.imageUrl} alt="" width={48} height={48} className="h-12 w-12 rounded-2xl bg-card object-cover" />
-        ) : (
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-ink font-serif text-lg text-card">
-            {(symbol || "?").slice(0, 1)}
-          </div>
-        )}
+        <TokenAvatar mint={mint} symbol={symbol} imageUrl={shown.imageUrl} />
         <div className="min-w-0">
-          <h1 className="truncate font-serif text-3xl font-semibold tracking-tight">{name}</h1>
+          <h1 className="font-serif text-3xl font-semibold tracking-tight break-words">{title}</h1>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
             {symbol ? <span className="font-medium text-ink">{symbol}</span> : null}
             <code className="rounded-md bg-card px-1.5 py-0.5">{shortAddress(mint)}</code>
@@ -176,14 +180,41 @@ export function ReportView({
       <Holders holders={holders} />
       {market?.available ? <Chart candles={market.candles} currency={currency} fx={fx} /> : null}
       {market?.available ? <Pools market={market} currency={currency} fx={fx} /> : null}
+      <MoreDetail market={market} />
 
       <div className="mt-8 flex flex-wrap items-center gap-3">
-        {mode === "live" ? <ShareButton symbol={symbol} /> : null}
+        {mode === "live" ? <ShareButton symbol={symbol ?? ""} /> : null}
       </div>
       <div className="mt-6">
         <Attribution />
       </div>
     </article>
+  );
+}
+
+function MoreDetail({ market }: { market: MarketFacts | null }) {
+  if (!market?.available) return null;
+  const lines: string[] = [];
+  if (market.trade) {
+    lines.push(`In the last day there were ${market.trade.buys24h.toLocaleString("en-US")} buys and ${market.trade.sells24h.toLocaleString("en-US")} sells.`);
+  }
+  if (market.lpLock === "locked") lines.push("The trading money looks locked or burned.");
+  else if (market.lpLock === "unlocked") lines.push("The trading money does not look locked.");
+  else lines.push("We couldn't tell if the trading money is locked in the pool.");
+  if (market.sellTaxPct != null) lines.push(`CoinGecko reports a sell fee of about ${Math.round(market.sellTaxPct)}%.`);
+  if (market.buyTaxPct != null) lines.push(`CoinGecko reports a buy fee of about ${Math.round(market.buyTaxPct)}%.`);
+  if (market.holderCount != null) lines.push(`About ${market.holderCount.toLocaleString("en-US")} wallets hold this.`);
+  if (market.priceChange7dPct != null) lines.push(`Over a week, the price changed ${formatPct(market.priceChange7dPct, 0)}.`);
+  if (lines.length === 0) return null;
+  return (
+    <details className="mt-8 rounded-2xl border border-line bg-card px-4 py-3">
+      <summary className="flex min-h-11 cursor-pointer items-center font-medium">More detail</summary>
+      <ul className="mt-2 flex flex-col gap-2 text-sm leading-relaxed text-muted">
+        {lines.map((line) => (
+          <li key={line}>{line}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

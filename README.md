@@ -74,7 +74,10 @@ Every CoinGecko call is made on the server. The key never reaches the browser. R
 For a Solana mint the server asks:
 
 - `GET /onchain/networks/solana/tokens/{address}?include=top_pools` for price, market cap, FDV, liquidity, volume, and the busiest pools. If the token-level liquidity is empty, the pool reserves are used instead. `launchpad_details` shows bonding-curve progress when CoinGecko sends it.
-- `GET /onchain/networks/solana/tokens/{address}/info` for the image, description, honeypot flag, and creator holding share
+- `GET /onchain/networks/solana/tokens/{address}/info` for the image, description, honeypot flag (`is_honeypot`, including `"unknown"`), creator holding share, and, when the plan sends them, `sell_tax`, `buy_tax`, and `is_mintable`
+- `GET /onchain/networks/solana/tokens/{address}/holders_chart?timeframe=7d` on the Pro host for a holder-count trend. A missing or forbidden response is ignored
+- Pool payloads already include `transactions` (buys, sells, buyers, sellers) and any `locked_liquidity_percentage`. Those drive the selling-pressure, wash-volume, and locked-liquidity lines
+- Name and logo also come from the chain when CoinGecko has no key: Token-2022 metadata, the Metaplex metadata account, the JSON at its `uri` (https, ipfs, or arweave only), and the public Jupiter token search as a last resort. CoinGecko still wins when it has a name or image. That lookup is a separate request so it does not hold up the verdict
 - `GET /onchain/networks/solana/pools/{pool}/ohlcv/hour` for the chart (this pool chart works on Demo and Pro)
 - `GET /coins/{id}` when the token is listed on CoinGecko, to fill any market fields the onchain payload left out
 - `GET /simple/price?ids=usd-coin&vs_currencies=usd,eur,sek` for the currency switch

@@ -1,5 +1,5 @@
 import { num } from "./format";
-import { emptyMarket, type Candle, type HolderFact, type MarketFacts, type PoolFact } from "./types";
+import { emptyMarket, type Candle, type HolderFact, type LpLock, type MarketFacts, type PoolFact, type TradeFlow } from "./types";
 
 const QUOTE_MINTS = new Set([
   "So11111111111111111111111111111111111111112",
@@ -32,9 +32,88 @@ function str(value: unknown): string | null {
 
 function boolish(value: unknown): boolean | null {
   if (typeof value === "boolean") return value;
-  if (value === "true") return true;
-  if (value === "false") return false;
+  if (value === "true" || value === "yes" || value === "1") return true;
+  if (value === "false" || value === "no" || value === "0") return false;
   return null;
+}
+
+/** Taxes arrive as 0–1 fractions or 0–100 percents. Empty and "unknown" stay unknown. */
+export function parseTaxPercent(value: unknown): number | null {
+  if (value == null || value === "" || value === "unknown") return null;
+  const parsed = num(value);
+  if (parsed == null || parsed < 0) return null;
+  if (parsed <= 1) return parsed * 100;
+  if (parsed <= 100) return parsed;
+  return null;
+}
+
+export function parseHoneypot(value: unknown): boolean | null {
+  if (value == null || value === "" || value === "unknown") return null;
+  return boolish(value);
+}
+
+export function parseLpLock(...values: unknown[]): LpLock {
+  for (const value of values) {
+    if (value === "locked" || value === "burned" || value === true || value === "true") return "locked";
+    if (value === "unlocked" || value === false || value === "false") return "unlocked";
+    const parsed = num(value);
+    if (parsed == null) continue;
+    if (parsed >= 80) return "locked";
+    if (parsed === 0) return "unlocked";
+  }
+  return "unknown";
+}
+
+function windowOf(transactions: unknown, key: string) {
+  const row = record(record(transactions)?.[key]);
+  return {
+    buys: num(row?.buys) ?? 0,
+    sells: num(row?.sells) ?? 0,
+    buyers: num(row?.buyers) ?? 0,
+    sellers: num(row?.sellers) ?? 0,
+    traders: num(row?.unique_traders) ?? 0,
+  };
+}
+
+export function tradeFromPoolAttributes(attributes: Record<string, unknown> | null): TradeFlow | null {
+  if (!attributes) return null;
+  const day = windowOf(attributes.transactions, "h24");
+  const hour = windowOf(attributes.transactions, "h1");
+  if (day.buys + day.sells + hour.buys + hour.sells === 0) return null;
+  return {
+    buys24h: day.buys,
+    sells24h: day.sells,
+    buyers24h: day.buyers,
+    sellers24h: day.sellers,
+    traders24h: day.traders || day.buyers + day.sellers,
+    buys1h: hour.buys,
+    sells1h: hour.sells,
+  };
+}
+
+export function holderChangePercent(body: unknown): number | null {
+  const root = record(body);
+  const attributes = attributesOf(body);
+  const candidates = [attributes?.holders_list, attributes?.token_holders_list, root?.holders_list, attributes?.holders];
+  let counts: number[] = [];
+  for (const candidate of candidates) {
+    if (!Array.isArray(candidate) || candidate.length < 2) continue;
+    counts = candidate
+      .map((item) => {
+        if (Array.isArray(item)) return num(item[1] ?? item[0]);
+        return num(record(item)?.count ?? record(item)?.holders ?? item);
+      })
+      .filter((value): value is number => value != null);
+    if (counts.length >= 2) break;
+  }
+  if (counts.length < 2 || counts[0] <= 0) return null;
+  return ((counts[counts.length - 1] - counts[0]) / counts[0]) * 100;
+}
+
+function change7d(source: unknown): number | null {
+  const row = record(source);
+  if (!row) return null;
+  return num(row.d7 ?? row.week ?? row["7d"] ?? row.h168);
 }
 
 function volume24(value: unknown): number | null {
@@ -193,11 +272,28 @@ function bestChange(pools: PoolFact[]): number | null {
   return ranked.find((pool) => pool.priceChange24hPct != null)?.priceChange24hPct ?? null;
 }
 
+function busiestPoolAttributes(body: unknown): Record<string, unknown> | null {
+  let best: Record<string, unknown> | null = null;
+  let bestReserve = -1;
+  for (const item of includedOf(body)) {
+    if (item.type !== "pool") continue;
+    const attributes = record(item.attributes);
+    if (!attributes) continue;
+    const reserve = num(attributes.reserve_in_usd) ?? 0;
+    if (reserve >= bestReserve) {
+      best = attributes;
+      bestReserve = reserve;
+    }
+  }
+  return best;
+}
+
 export function normalizeTokenMarket(input: {
   tokenBody: unknown;
   infoBody?: unknown | null;
   ohlcvBody?: unknown | null;
   holdersBody?: unknown | null;
+  holdersChartBody?: unknown | null;
   coinBody?: unknown | null;
   resolvedMint?: string | null;
 }): MarketFacts {
@@ -212,6 +308,8 @@ export function normalizeTokenMarket(input: {
   const tokenLiquidity = num(attributes.total_reserve_in_usd);
   const summedPools = poolLiquidity(pools);
   const liquidityUsd = tokenLiquidity != null && tokenLiquidity > 0 ? tokenLiquidity : (summedPools ?? tokenLiquidity);
+  const busiest = busiestPoolAttributes(input.tokenBody);
+  const busiestChange = record(busiest?.price_change_percentage);
 
   const market = emptyMarket({
     available: true,
@@ -225,12 +323,25 @@ export function normalizeTokenMarket(input: {
     liquidityUsd,
     volume24hUsd: volume24(attributes.volume_usd) ?? num(record(coinMarket?.total_volume)?.usd),
     priceChange24hPct: bestChange(pools) ?? coinChange,
+    priceChange7dPct: num(coinMarket?.price_change_percentage_7d) ?? change7d(busiestChange),
+    liquidityChange7dPct: change7d(busiest?.reserve_change_percentage) ?? change7d(attributes.reserve_change_percentage),
+    holderChange7dPct: input.holdersChartBody ? holderChangePercent(input.holdersChartBody) : null,
+    sellTaxPct: parseTaxPercent(info?.sell_tax),
+    buyTaxPct: parseTaxPercent(info?.buy_tax),
+    isMintable: boolish(info?.is_mintable),
+    lpLock: parseLpLock(
+      busiest?.locked_liquidity_percentage,
+      busiest?.is_lp_locked,
+      info?.locked_liquidity_percentage,
+      info?.is_lp_locked,
+    ),
+    trade: tradeFromPoolAttributes(busiest),
     poolCreatedAt: oldestIso(pools),
     pools: pools.slice(0, 4),
     candles: input.ohlcvBody ? candlesFromOhlcv(input.ohlcvBody) : [],
     coingeckoCoinId: str(attributes.coingecko_coin_id) ?? str(info?.coingecko_coin_id) ?? str(coin?.id),
     description: str(info?.description) ?? str(coin?.description),
-    honeypot: boolish(info?.is_honeypot),
+    honeypot: parseHoneypot(info?.is_honeypot),
     developerHoldingPct: num(info?.developer_holding_percentage),
     holderCount: holderCount(info?.holders),
     holderLabels: input.holdersBody ? holderLabelsFromPayload(input.holdersBody) : {},
