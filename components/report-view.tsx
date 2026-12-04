@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
 import { scoreToken, verdictLabel } from "@/lib/scoring";
-import { formatTokenTitle, mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
+import { mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
 import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
 import { TokenAvatar } from "./token-avatar";
 import { useEffect, useMemo, useState } from "react";
@@ -68,8 +68,7 @@ export function ReportView({
     recognized: known,
   });
   const name = shown.name;
-  const symbol = shown.symbol;
-  const title = formatTokenTitle(name, symbol);
+  const symbol = shown.symbol?.replace(/^\$/, "") || null;
   const holders = scoredOnchain?.holders ?? [];
 
   if (onchain && onchain.found && !onchain.isMint) {
@@ -126,7 +125,11 @@ export function ReportView({
       <header className="mt-5 flex items-center gap-3">
         <TokenAvatar mint={mint} symbol={symbol} imageUrl={shown.imageUrl} />
         <div className="min-w-0">
-          <h1 className="font-serif text-3xl font-semibold tracking-tight break-words">{title}</h1>
+          <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-serif text-3xl font-semibold tracking-tight">
+            {name ? <span className="min-w-0 break-words">{name}</span> : null}
+            {symbol ? <span className="shrink-0">${symbol}</span> : null}
+            {!name && !symbol ? <span>This token</span> : null}
+          </h1>
           <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
             {symbol ? <span className="font-medium text-ink">{symbol}</span> : null}
             <code className="rounded-md bg-card px-1.5 py-0.5">{shortAddress(mint)}</code>
