@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
+import { shareText, xIntentUrl } from "@/lib/share";
 import { displayRiskScore, scoreToken, verdictLabel } from "@/lib/scoring";
 import { mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
 import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
@@ -160,6 +161,15 @@ export function ReportView({
           <CheckingSteps chainReady={Boolean(onchain)} marketReady={Boolean(market)} />
         )}
         <KeyStats market={market} holders={holders} currency={currency} fx={fx} />
+        {mode === "live" && score && !score.waiting ? (
+          <ShareActions
+            mint={mint}
+            name={name}
+            symbol={symbol}
+            verdict={verdictLabel(score.verdict)}
+            score={displayRiskScore(score.points)}
+          />
+        ) : null}
       </section>
 
       <section className="mt-8" aria-label="Reasons">
@@ -189,9 +199,6 @@ export function ReportView({
       {market?.available ? <Pools market={market} currency={currency} fx={fx} /> : null}
       <MoreDetail market={market} />
 
-      <div className="mt-8 flex flex-wrap items-center gap-3">
-        {mode === "live" ? <ShareButton symbol={symbol ?? ""} /> : null}
-      </div>
       <div className="mt-6">
         <Attribution />
       </div>
@@ -607,36 +614,58 @@ function CopyButton({ text, label, copiedLabel }: { text: string; label: string;
   );
 }
 
-function ShareButton({ symbol }: { symbol: string }) {
+function ShareActions({
+  mint,
+  name,
+  symbol,
+  verdict,
+  score,
+}: {
+  mint: string;
+  name: string | null;
+  symbol: string | null;
+  verdict: string;
+  score: number;
+}) {
+  const text = shareText({ symbol, name, verdict, score });
+  const [pageUrl, setPageUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setPageUrl(`${window.location.origin}/check/${mint}`);
+  }, [mint]);
+
   return (
-    <button
-      type="button"
-      className="btn-glow min-h-11 rounded-full px-4 text-sm font-semibold"
-      onClick={async () => {
-        const url = window.location.href;
-        const text = symbol
-          ? `Spot the Sucker — check ${symbol} before you buy.`
-          : "Spot the Sucker — check this token before you buy.";
-        if (navigator.share) {
+    <div className="mt-5 flex flex-wrap items-center gap-2">
+      <a
+        className="btn-glow inline-flex min-h-11 items-center rounded-full px-4 text-sm font-semibold"
+        href={pageUrl ? xIntentUrl(text, pageUrl) : undefined}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-disabled={pageUrl ? undefined : true}
+        onClick={(event) => {
+          if (!pageUrl) event.preventDefault();
+        }}
+      >
+        Share on X
+      </a>
+      <button
+        type="button"
+        className="inline-flex min-h-11 items-center rounded-full border border-white/15 bg-white/10 px-4 text-sm font-medium"
+        onClick={async () => {
+          const url = pageUrl || `${window.location.origin}/check/${mint}`;
           try {
-            await navigator.share({ title: "Spot the Sucker", text, url });
-            return;
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1600);
           } catch {
-            /* dismissed */
+            setCopied(false);
           }
-        }
-        try {
-          await navigator.clipboard.writeText(url);
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1600);
-        } catch {
-          setCopied(false);
-        }
-      }}
-    >
-      {copied ? "Link copied" : "Share this check"}
-    </button>
+        }}
+      >
+        {copied ? "Link copied" : "Copy link"}
+      </button>
+    </div>
   );
 }
 

@@ -4,31 +4,72 @@ Check any Solana token before you buy. Paste an address, get a plain-language an
 
 > If you can't spot the sucker in your first half hour at the table, you are the sucker. — Rounders
 
+Live app: [https://spot-the-sucker.vercel.app](https://spot-the-sucker.vercel.app)
+
+Demo video: coming soon
+
 Built from 1 Dec 2026 for the CoinGecko Superteam Earn hackathon track [Long Tail: Consumer Apps with CoinGecko Data](https://superteam.fun/earn/listing/long-tail-consumer-apps-with-coingecko-data/).
+
+## What it does
+
+- Paste a Solana address, or a pump.fun, DexScreener, GeckoTerminal, Birdeye, or Jupiter link.
+- Get one verdict: looks okay, be careful, or high risk, with a 0–100 risk ring and the reasons in plain words.
+- Recent checks stay on this device only (no account). Re-checking a coin updates that row.
+- Share the verdict on X. The check URL unfurls a card with the score and the top flags.
+- Scan a Phantom wallet, or paste a wallet address, and open any coin it holds.
+- Switch prices between USD, EUR, and SEK.
 
 ## Screenshots
 
-These pictures show the layout. They were taken before the production deploy, so they are not the live prices a judge will see. Replace them after deploy.
+Home, with recent checks saved on this device.
 
-Live app: `<!-- LIVE_URL -->` _(paste the Vercel URL here)_
+![Home, with recent checks](docs/screenshots/home-desktop.png)
 
-Demo video: `<!-- DEMO_VIDEO -->` _(paste a short demo link here)_
+The same home page on a phone.
 
-Home, desktop.
+![Home on a phone](docs/screenshots/home-mobile.png)
 
-![Home layout](docs/screenshots/home-desktop.png)
+A looks-okay check (Jupiter) on the live app.
 
-Home, phone width.
+![Jupiter check](docs/screenshots/check-jup-desktop.png)
 
-![Home layout on a phone](docs/screenshots/home-mobile.png)
+Jupiter on a phone.
 
-A token check. With a CoinGecko Pro key this page also shows price, pools, and the chart.
+![Jupiter check on a phone](docs/screenshots/check-jup-mobile.png)
 
-![Token check layout](docs/screenshots/check-usdc-desktop.png)
+The made-up high-risk example. This coin is not real.
 
-What a high-risk result looks like. The coin in this picture is made up.
+![High-risk example](docs/screenshots/example-desktop.png)
 
-![High-risk result layout](docs/screenshots/example-desktop.png)
+The card a check URL unfurls on X.
+
+![Share card](docs/screenshots/share-card.png)
+
+## How scoring works
+
+The checklist in `lib/scoring.ts` adds points. Higher points mean more risk. The verdict bands are unchanged:
+
+| Verdict | Internal points |
+| --- | --- |
+| Looks okay | 0–14 |
+| Be careful | 15–39 |
+| High risk | 40 or more |
+
+The ring is a 0–100 display of those same bands. It does not pick a different verdict.
+
+| On the ring | Verdict |
+| --- | --- |
+| 0–34 | Looks okay |
+| 35–69 | Be careful |
+| 70–100 | High risk |
+
+A score above the largest stack of penalties clamps at 100. Missing data is not treated as a failure of the token while a request is still loading. The rules are also written out at `/how-it-works`.
+
+## Tech stack
+
+Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Solana web3.js and SPL token, CoinGecko on-chain and coin endpoints. The key stays on the server. Recent checks and the currency choice live in `localStorage`.
+
+## Run it
 
 ## Run it
 
@@ -58,8 +99,8 @@ Copy `.env.example`. Expected production setting, including Vercel:
 | --- | --- |
 | `COINGECKO_API_KEY` | your CoinGecko key (never commit it) |
 | `COINGECKO_API_TIER` | `pro` |
-| `SOLANA_RPC_URL` | optional. Defaults to public mainnet |
-| `NEXT_PUBLIC_SOLANA_RPC_URL` | optional. Browser wallet connection only |
+| `SOLANA_RPC_URL` | optional. Server Solana reads. Defaults to public mainnet (`https://api.mainnet-beta.solana.com`). A Helius URL works here |
+| `NEXT_PUBLIC_SOLANA_RPC_URL` | optional. Browser wallet connection only. Same public fallback |
 
 `COINGECKO_API_TIER=pro` calls `https://pro-api.coingecko.com/api/v3` with the header `x-cg-pro-api-key`. A Pro key is rejected by the demo host. `analyst`, `lite`, and `enterprise` use that same Pro host and header.
 

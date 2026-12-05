@@ -38,7 +38,6 @@ export default function HomePage() {
               </li>
             </ul>
           </div>
-          <RecentChecks />
         </div>
 
         <aside className="lift rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_20px_60px_rgb(8_4_24/0.35)] backdrop-blur-xl" aria-label="Sample result">
@@ -67,6 +66,10 @@ export default function HomePage() {
             ))}
           </dl>
         </aside>
+      </div>
+
+      <div className="mx-auto w-full max-w-5xl px-5">
+        <RecentChecks />
       </div>
 
       <figure className="mx-auto mt-2 max-w-5xl px-5">

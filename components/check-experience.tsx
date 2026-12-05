@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { isPubkey } from "@/lib/parse-mint";
 import { rememberCheck } from "@/lib/recent";
 import { recognizedToken } from "@/lib/recognized";
-import { scoreToken } from "@/lib/scoring";
+import { displayRiskScore, scoreToken } from "@/lib/scoring";
 import type { TokenIdentity } from "@/lib/token-identity";
 import type { FxRates, MarketFacts, OnchainFacts } from "@/lib/types";
 import { CheckForm } from "./check-form";
@@ -28,6 +28,7 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
   const [firstMs, setFirstMs] = useState<number | null>(null);
   const [fullMs, setFullMs] = useState<number | null>(null);
   const [identity, setIdentity] = useState<TokenIdentity | null>(null);
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
     setActiveMint(address);
@@ -49,8 +50,12 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
     setNote(null);
     setFirstMs(null);
     setFullMs(null);
+    setDone(false);
 
-    const finish = () => setFullMs(Math.round(performance.now() - started));
+    const finish = () => {
+      setFullMs(Math.round(performance.now() - started));
+      setDone(true);
+    };
 
     async function loadChain(mint: string) {
       const response = await fetch(`/api/onchain/${mint}`, { signal: controller.signal });
@@ -138,22 +143,24 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
   }, [activeMint]);
 
   useEffect(() => {
-    if (!market && !onchain && !identity) return;
+    if (!done || !isPubkey(activeMint)) return;
+    if (!market && !onchain) return;
+    if (onchain && onchain.found && !onchain.isMint) return;
     const score = scoreToken({ mint: activeMint, onchain, market, scope: "full" });
     const known = recognizedToken(activeMint);
-    const symbol = market?.symbol || identity?.symbol || known?.symbol || null;
+    const symbol = (market?.symbol || identity?.symbol || known?.symbol || "").replace(/^\$/, "") || null;
     const name = market?.name || identity?.name || known?.name || null;
-    if (!symbol && !name) return;
-    if (onchain && !onchain.isMint) return;
     rememberCheck({
       mint: activeMint,
       symbol,
       name,
+      imageUrl: market?.imageUrl || identity?.imageUrl || null,
       verdict: score.verdict,
+      score: displayRiskScore(score.points),
       at: Date.now(),
     });
     document.title = `${symbol || name || "Token"} check · Spot the Sucker`;
-  }, [activeMint, market, onchain, identity]);
+  }, [done, activeMint, market, onchain, identity]);
 
   if (!isPubkey(address)) {
     return (

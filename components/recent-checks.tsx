@@ -2,39 +2,79 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { readRecent, type RecentCheck } from "@/lib/recent";
 import { shortAddress } from "@/lib/format";
+import { clearRecent, readRecent, relativeTime, removeCheck, type RecentCheck } from "@/lib/recent";
+import { verdictLabel } from "@/lib/scoring";
+import type { VerdictLevel } from "@/lib/types";
+import { TokenAvatar } from "./token-avatar";
 
-const DOT: Record<RecentCheck["verdict"], string> = {
-  green: "bg-okay",
-  yellow: "bg-care",
-  red: "bg-risk",
+const PILL: Record<VerdictLevel, string> = {
+  green: "bg-okay-bg text-okay",
+  yellow: "bg-care-bg text-care",
+  red: "bg-risk-bg text-risk",
 };
 
 export function RecentChecks() {
   const [items, setItems] = useState<RecentCheck[] | null>(null);
 
   useEffect(() => {
-    setItems(readRecent());
+    const refresh = () => setItems(readRecent());
+    refresh();
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
   }, []);
 
   if (!items || items.length === 0) return null;
 
   return (
-    <section className="mt-6" aria-label="Recent checks">
-      <h2 className="text-sm font-medium text-muted">Recent checks on this device</h2>
-      <ul className="mt-2 flex flex-wrap gap-2">
-        {items.map((item) => (
-          <li key={item.mint}>
-            <Link
-              href={`/check/${item.mint}`}
-              className="inline-flex min-h-10 items-center gap-2 rounded-full border border-line bg-card px-3 text-sm hover:border-ink"
+    <section className="mt-8" aria-label="Recent checks">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold tracking-tight">Recent checks</h2>
+        <button
+          type="button"
+          className="inline-flex min-h-11 items-center text-sm font-medium text-muted underline decoration-white/20 underline-offset-4"
+          onClick={() => setItems(clearRecent())}
+        >
+          Clear history
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-muted">Saved only on this device.</p>
+      <ul className="mt-3 flex flex-col gap-2">
+        {items.map((item) => {
+          const name = item.name || shortAddress(item.mint);
+          const ticker = item.symbol ? `$${item.symbol.replace(/^\$/, "")}` : null;
+          return (
+            <li
+              key={item.mint}
+              className="flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-3 py-2 shadow-[0_12px_32px_rgb(8_4_24/0.25)] backdrop-blur"
             >
-              <span className={`h-2.5 w-2.5 rounded-full ${DOT[item.verdict]}`} aria-hidden="true" />
-              <span className="font-medium">{item.symbol || shortAddress(item.mint)}</span>
-            </Link>
-          </li>
-        ))}
+              <Link href={`/check/${item.mint}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+                <TokenAvatar mint={item.mint} symbol={item.symbol} imageUrl={item.imageUrl} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="truncate font-semibold">{name}</span>
+                    {ticker ? <span className="text-spot">{ticker}</span> : null}
+                  </span>
+                </span>
+                <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+                  <span className={`rounded-full px-3 py-1 text-sm font-semibold ${PILL[item.verdict]}`}>{verdictLabel(item.verdict)}</span>
+                  <span className="text-sm font-semibold tabular-nums">{item.score}/100</span>
+                  <time className="text-xs text-muted" dateTime={new Date(item.at).toISOString()}>
+                    {relativeTime(item.at)}
+                  </time>
+                </span>
+              </Link>
+              <button
+                type="button"
+                className="inline-flex min-h-11 shrink-0 items-center px-2 text-sm text-muted"
+                onClick={() => setItems(removeCheck(item.mint))}
+              >
+                Remove
+                <span className="sr-only"> {name}</span>
+              </button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
