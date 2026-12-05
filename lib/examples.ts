@@ -11,4 +11,10 @@ export const SAMPLE_TOKENS = [
     name: "Jupiter",
     blurb: "A well-known Solana token",
   },
+  {
+    mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+    symbol: "BONK",
+    name: "Bonk",
+    blurb: "A widely traded community coin",
+  },
 ] as const;

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CheckForm } from "@/components/check-form";
+import { Mark } from "@/components/mark";
 import { RecentChecks } from "@/components/recent-checks";
 import { SAMPLE_TOKENS } from "@/lib/examples";
 
@@ -14,31 +15,34 @@ export default function HomePage() {
     <main>
       <div className="mx-auto grid w-full max-w-5xl gap-10 px-5 pt-6 pb-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(260px,0.75fr)] lg:items-start lg:pt-10">
         <div>
-          <p className="text-sm font-semibold tracking-wide text-spot uppercase">A Solana check for normal people</p>
-          <h1 className="mt-3 font-serif text-5xl leading-[0.95] font-semibold tracking-tight sm:text-6xl">Spot the Sucker</h1>
-          <p className="mt-4 max-w-xl text-xl leading-snug">Check any Solana token before you buy.</p>
+          <div className="flex items-center gap-4">
+            <Mark size={64} />
+            <p className="text-sm font-semibold tracking-wide text-spot uppercase">A Solana check for normal people</p>
+          </div>
+          <h1 className="mt-4 font-serif text-5xl leading-[0.95] font-semibold tracking-tight sm:text-6xl">Spot the Sucker</h1>
+          <p className="mt-4 max-w-xl font-serif text-2xl leading-snug sm:text-3xl">Paste a coin. Get a straight answer.</p>
+          <p className="mt-2 max-w-xl text-lg text-muted">Check any Solana token before you buy.</p>
           <CheckForm autoFocus />
           <div className="mt-5">
             <h2 className="text-sm font-medium text-muted">Try one</h2>
-            <ul className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+            <ul className="mt-2 flex flex-wrap gap-2">
               {SAMPLE_TOKENS.map((token) => (
                 <li key={token.mint}>
                   <Link
                     href={`/check/${token.mint}`}
-                    className="flex min-h-14 flex-col justify-center rounded-2xl border border-line bg-card px-4 py-2 hover:border-ink sm:min-w-44"
+                    className="inline-flex min-h-11 items-center rounded-full border border-line bg-card px-4 text-sm font-semibold hover:border-ink"
                   >
-                    <span className="font-semibold">{token.symbol}</span>
-                    <span className="text-sm text-muted">{token.blurb}</span>
+                    {token.symbol}
+                    <span className="sr-only">, {token.blurb}</span>
                   </Link>
                 </li>
               ))}
               <li>
                 <Link
                   href="/example/risky"
-                  className="flex min-h-14 flex-col justify-center rounded-2xl border border-risk/30 bg-risk-bg px-4 py-2 text-risk hover:border-risk sm:min-w-52"
+                  className="inline-flex min-h-11 items-center rounded-full border border-risk/30 bg-risk-bg px-4 text-sm font-semibold text-risk hover:border-risk"
                 >
-                  <span className="font-semibold">See a high-risk result</span>
-                  <span className="text-sm">A made-up coin, so you can see red</span>
+                  High-risk example
                 </Link>
               </li>
             </ul>
@@ -66,27 +70,60 @@ export default function HomePage() {
         </figure>
       </div>
 
-      <section className="mx-auto mt-4 w-full max-w-5xl px-5">
-        <h2 className="font-serif text-3xl font-semibold tracking-tight">What the check looks at</h2>
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-          {[
-            ["Can someone create more coins?", "A mint switch can water down everyone else."],
-            ["Can someone freeze wallets?", "A freeze can stop you from selling."],
-            ["Who holds the supply?", "A few wallets can crash the price by selling."],
-            ["Is there money to trade against?", "Thin liquidity means a sale can be hard."],
-          ].map(([title, body]) => (
-            <li key={title} className="rounded-2xl border border-line bg-card px-4 py-4">
-              <p className="font-medium">{title}</p>
-              <p className="mt-1 text-sm text-muted">{body}</p>
-            </li>
-          ))}
-        </ul>
+      <section className="mx-auto mt-2 w-full max-w-5xl px-5" aria-label="How it works">
+        <h2 className="font-serif text-3xl font-semibold tracking-tight">How a check works</h2>
+        <ol className="mt-4 grid gap-3 sm:grid-cols-3">
+          <li className="rounded-2xl border border-line bg-card px-4 py-4">
+            <StepIcon kind="paste" />
+            <p className="mt-3 font-medium">1. Paste</p>
+            <p className="mt-1 text-sm text-muted">Drop in an address, or a link from a trading site.</p>
+          </li>
+          <li className="rounded-2xl border border-line bg-card px-4 py-4">
+            <StepIcon kind="look" />
+            <p className="mt-3 font-medium">2. We look</p>
+            <p className="mt-1 text-sm text-muted">The blockchain and CoinGecko, read in plain words.</p>
+          </li>
+          <li className="rounded-2xl border border-line bg-card px-4 py-4">
+            <StepIcon kind="answer" />
+            <p className="mt-3 font-medium">3. You get an answer</p>
+            <p className="mt-1 text-sm text-muted">Looks okay, be careful, or high risk.</p>
+          </li>
+        </ol>
         <p className="mt-4 text-sm">
-          <Link href="/how-it-works" className="font-medium underline decoration-line underline-offset-4">
+          <Link href="/how-it-works" className="inline-flex min-h-11 items-center font-medium underline decoration-line underline-offset-4">
             Read the full rules
           </Link>
         </p>
       </section>
     </main>
+  );
+}
+
+function StepIcon({ kind }: { kind: "paste" | "look" | "answer" }) {
+  const common = { width: 28, height: 28, viewBox: "0 0 28 28", fill: "none", "aria-hidden": true as const };
+  if (kind === "paste") {
+    return (
+      <svg {...common}>
+        <rect x="6" y="5" width="14" height="18" rx="2" stroke="#1c1915" strokeWidth="1.8" />
+        <path d="M10 5.5h6a1 1 0 0 1 1 1V8H9V6.5a1 1 0 0 1 1-1z" stroke="#1c1915" strokeWidth="1.6" />
+        <path d="M10 13h6M10 17h4" stroke="#c2412d" strokeWidth="1.8" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  if (kind === "look") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="6" stroke="#1c1915" strokeWidth="1.8" />
+        <path d="M16.5 16.5 L22 22" stroke="#1c1915" strokeWidth="1.8" strokeLinecap="round" />
+        <circle cx="12" cy="12" r="2" fill="#c2412d" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...common}>
+      <circle cx="8" cy="14" r="3.2" fill="#0e6b3c" />
+      <circle cx="14" cy="14" r="3.2" fill="#8a5a00" />
+      <circle cx="20" cy="14" r="3.2" fill="#9f2d22" />
+    </svg>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
-import { scoreToken, verdictLabel } from "@/lib/scoring";
+import { POINTS, scoreToken, verdictLabel } from "@/lib/scoring";
 import { mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
 import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
 import { TokenAvatar } from "./token-avatar";
@@ -17,13 +17,6 @@ const WASH: Record<ScoreResult["verdict"], string> = {
   green: "bg-okay-bg text-okay",
   yellow: "bg-care-bg text-care",
   red: "bg-risk-bg text-risk",
-};
-
-const NUB: Record<string, string> = {
-  bad: "bg-risk",
-  warn: "bg-care",
-  info: "bg-ink/40",
-  good: "bg-okay",
 };
 
 export function ReportView({
@@ -141,20 +134,32 @@ export function ReportView({
 
       {score ? (
         <section aria-live="polite" className={`rise mt-6 rounded-[28px] px-6 py-7 sm:px-8 ${WASH[score.verdict]}`}>
-          <p className="text-sm font-semibold tracking-wide uppercase">
-            {score.waiting ? "Early read" : score.partial ? "Partial check" : "Full check"}
-          </p>
-          <h2 className="mt-2 font-serif text-5xl leading-none font-semibold tracking-tight sm:text-6xl">
-            {verdictLabel(score.verdict)}
-          </h2>
+          <div className="flex items-start gap-4">
+            <VerdictIcon verdict={score.verdict} />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold tracking-wide uppercase">
+                {score.waiting ? "Early read" : score.partial ? "Partial check" : "Full check"}
+              </p>
+              <h2 className="mt-1 font-serif text-5xl leading-none font-semibold tracking-tight sm:text-6xl">
+                {verdictLabel(score.verdict)}
+              </h2>
+            </div>
+          </div>
           <p className="mt-4 max-w-xl text-lg leading-snug">{score.summary}</p>
+          <RiskMeter points={score.points} verdict={score.verdict} />
           <p className="mt-4 text-sm opacity-80">Not financial advice. A checklist, not a promise.</p>
         </section>
       ) : (
         <section aria-busy="true" aria-live="polite" className="mt-6 rounded-[28px] bg-card px-6 py-7">
-          <div className="skeleton h-4 w-24" />
-          <div className="skeleton mt-4 h-14 w-2/3" />
-          <p className="mt-4 text-muted">Reading this token on Solana and checking the markets…</p>
+          <div className="flex items-center gap-4">
+            <div className="skeleton h-14 w-14 shrink-0 rounded-2xl" />
+            <div className="min-w-0 flex-1">
+              <div className="skeleton h-4 w-24" />
+              <div className="skeleton mt-3 h-12 w-2/3" />
+            </div>
+          </div>
+          <div className="skeleton mt-5 h-2 w-full" />
+          <CheckingSteps chainReady={Boolean(onchain)} marketReady={Boolean(market)} />
         </section>
       )}
 
@@ -163,10 +168,10 @@ export function ReportView({
         {score ? (
           <ReasonList reasons={score.reasons} />
         ) : (
-          <div className="mt-3 space-y-2">
-            <div className="skeleton h-16 w-full" />
-            <div className="skeleton h-16 w-full" />
-            <div className="skeleton h-16 w-full" />
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <div className="skeleton h-28 w-full" />
+            <div className="skeleton h-28 w-full" />
+            <div className="skeleton h-28 w-full sm:col-span-2" />
           </div>
         )}
         <p className="mt-3 text-sm">
@@ -221,21 +226,45 @@ function MoreDetail({ market }: { market: MarketFacts | null }) {
   );
 }
 
+const PILL: Record<Reason["severity"], { label: string; className: string }> = {
+  good: { label: "Pass", className: "bg-okay-bg text-okay" },
+  warn: { label: "Careful", className: "bg-care-bg text-care" },
+  bad: { label: "Fail", className: "bg-risk-bg text-risk" },
+  info: { label: "Note", className: "bg-paper text-ink" },
+};
+
+function ReasonCard({ reason, className = "" }: { reason: Reason; className?: string }) {
+  const pill = PILL[reason.severity];
+  return (
+    <li className={`card-in min-w-0 rounded-2xl border border-line bg-card px-4 py-3.5 ${className}`}>
+      <div className="flex items-start gap-3">
+        <ReasonIcon severity={reason.severity} />
+        <div className="min-w-0 flex-1">
+          <span className={`inline-flex min-h-7 items-center rounded-full px-2.5 text-xs font-semibold ${pill.className}`}>
+            {pill.label}
+          </span>
+          <p className="mt-2 text-base leading-snug font-medium">{reason.title}</p>
+        </div>
+      </div>
+      <details className="reason mt-2">
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-medium text-ink underline decoration-line underline-offset-4">
+          Why this matters
+        </summary>
+        <p className="why-body pb-1 text-sm leading-relaxed text-muted">{reason.why}</p>
+      </details>
+    </li>
+  );
+}
+
 function ReasonList({ reasons }: { reasons: Reason[] }) {
   const [open, setOpen] = useState(false);
   const first = reasons.slice(0, 3);
   const rest = reasons.slice(3);
   return (
     <>
-      <ol className="mt-3 flex flex-col gap-2">
+      <ol className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {first.map((reason) => (
-          <li key={reason.id} className="min-w-0 rounded-2xl border border-line bg-card px-4 py-3.5">
-            <p className="flex items-start gap-3 text-base leading-snug font-medium">
-              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${NUB[reason.severity]}`} aria-hidden="true" />
-              <span>{reason.title}</span>
-            </p>
-            <p className="mt-1 pl-6 text-sm leading-relaxed text-muted">{reason.why}</p>
-          </li>
+          <ReasonCard key={reason.id} reason={reason} />
         ))}
       </ol>
       {rest.length > 0 ? (
@@ -249,19 +278,95 @@ function ReasonList({ reasons }: { reasons: Reason[] }) {
         </button>
       ) : null}
       {open ? (
-        <ol className="mt-2 flex flex-col gap-2">
+        <ol className="mt-2 grid gap-3 sm:grid-cols-2">
           {rest.map((reason) => (
-            <li key={reason.id} className="min-w-0 rounded-2xl border border-line bg-card px-4 py-3.5">
-              <p className="flex items-start gap-3 font-medium">
-                <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${NUB[reason.severity]}`} aria-hidden="true" />
-                <span>{reason.title}</span>
-              </p>
-              <p className="mt-1 pl-6 text-sm leading-relaxed text-muted">{reason.why}</p>
-            </li>
+            <ReasonCard key={reason.id} reason={reason} />
           ))}
         </ol>
       ) : null}
     </>
+  );
+}
+
+function RiskMeter({ points, verdict }: { points: number; verdict: ScoreResult["verdict"] }) {
+  const scale = 60;
+  const capped = Math.min(points, scale);
+  const width = `${(capped / scale) * 100}%`;
+  const fill = verdict === "green" ? "bg-okay" : verdict === "yellow" ? "bg-care" : "bg-risk";
+  return (
+    <div className="mt-5 max-w-sm">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-medium">Risk score {points}</span>
+        <span className="text-xs opacity-80">
+          Okay to {POINTS.greenMax} · Careful to {POINTS.yellowMax}
+        </span>
+      </div>
+      <div
+        className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/80"
+        role="meter"
+        aria-label={`Risk score ${points}`}
+        aria-valuemin={0}
+        aria-valuemax={scale}
+        aria-valuenow={capped}
+      >
+        <div className={`meter-fill h-full rounded-full ${fill}`} style={{ width }} />
+      </div>
+    </div>
+  );
+}
+
+function CheckingSteps({ chainReady, marketReady }: { chainReady: boolean; marketReady: boolean }) {
+  const steps = [
+    { label: "Reading the token on Solana", done: chainReady },
+    { label: "Checking price and pools", done: marketReady },
+    { label: "Writing the verdict", done: false },
+  ];
+  return (
+    <ol className="mt-5 flex flex-col gap-2 text-sm">
+      {steps.map((step) => (
+        <li key={step.label} className="flex items-center gap-2">
+          <span
+            className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] ${step.done ? "border-okay bg-okay text-white" : "border-line text-transparent"}`}
+            aria-hidden="true"
+          >
+            ✓
+          </span>
+          <span className={step.done ? "text-ink" : "text-muted"}>{step.done ? step.label : `${step.label}…`}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function VerdictIcon({ verdict }: { verdict: ScoreResult["verdict"] }) {
+  const tone = verdict === "green" ? "#0e6b3c" : verdict === "yellow" ? "#8a5a00" : "#9f2d22";
+  return (
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" className="shrink-0">
+      <circle cx="28" cy="28" r="26" fill="white" fillOpacity="0.72" />
+      {verdict === "green" ? (
+        <path d="M17 29.5 L24.5 37 L39 20" fill="none" stroke={tone} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      ) : verdict === "yellow" ? (
+        <path d="M28 16v16M28 38.5v.5" fill="none" stroke={tone} strokeWidth="3.2" strokeLinecap="round" />
+      ) : (
+        <path d="M20 20 L36 36 M36 20 L20 36" fill="none" stroke={tone} strokeWidth="3.2" strokeLinecap="round" />
+      )}
+    </svg>
+  );
+}
+
+function ReasonIcon({ severity }: { severity: Reason["severity"] }) {
+  const tone = severity === "good" ? "#0e6b3c" : severity === "bad" ? "#9f2d22" : severity === "warn" ? "#8a5a00" : "#1c1915";
+  return (
+    <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" className="mt-0.5 shrink-0">
+      <circle cx="14" cy="14" r="12" fill="none" stroke={tone} strokeWidth="1.6" />
+      {severity === "good" ? (
+        <path d="M8.5 14.5 L12 18 L19.5 10" fill="none" stroke={tone} strokeWidth="1.8" strokeLinecap="round" />
+      ) : severity === "bad" ? (
+        <path d="M10 10 L18 18 M18 10 L10 18" fill="none" stroke={tone} strokeWidth="1.8" strokeLinecap="round" />
+      ) : (
+        <path d="M14 8v8M14 19.5v.5" fill="none" stroke={tone} strokeWidth="1.8" strokeLinecap="round" />
+      )}
+    </svg>
   );
 }
 
