@@ -16,17 +16,17 @@ export default async function Image({ params }: { params: Promise<{ mint: string
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "#f3eee4",
-          color: "#1c1915",
+          background: "linear-gradient(160deg, #1a1033 0%, #2b1a5c 55%, #3b2378 100%)",
+          color: "#f7f4ff",
           padding: "72px",
         }}
       >
         <div style={{ display: "flex", fontSize: 36 }}>Spot the Sucker</div>
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ fontSize: 84, lineHeight: 1 }}>Check this token</div>
-          <div style={{ marginTop: 24, fontSize: 40, color: "#3a342c" }}>{short}</div>
+          <div style={{ marginTop: 24, fontSize: 40, color: "#c4b5fd" }}>{short}</div>
         </div>
-        <div style={{ fontSize: 28, color: "#3a342c" }}>Check any Solana token before you buy.</div>
+        <div style={{ fontSize: 28, color: "#ddd4f7" }}>Check any Solana token before you buy. Data provided by CoinGecko.</div>
       </div>
     ),
     { ...size },

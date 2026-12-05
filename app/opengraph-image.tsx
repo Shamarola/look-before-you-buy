@@ -14,34 +14,17 @@ export default function Image() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "#f3eee4",
-          color: "#1c1915",
+          background: "linear-gradient(160deg, #1a1033 0%, #2b1a5c 50%, #3b2378 100%)",
+          color: "#f7f4ff",
           padding: "72px",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-          <div
-            style={{
-              width: 72,
-              height: 72,
-              borderRadius: 18,
-              background: "#1c1915",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "#f6f1e7",
-              fontSize: 36,
-            }}
-          >
-            S
-          </div>
-          <div style={{ display: "flex", fontSize: 32 }}>Spot the Sucker</div>
-        </div>
+        <div style={{ display: "flex", fontSize: 32, color: "#c4b5fd" }}>Spot the Sucker</div>
         <div style={{ display: "flex", flexDirection: "column" }}>
-          <div style={{ fontSize: 76, lineHeight: 1, letterSpacing: -1 }}>Paste a coin.</div>
-          <div style={{ fontSize: 76, lineHeight: 1.05, letterSpacing: -1 }}>Get a straight answer.</div>
+          <div style={{ fontSize: 72, lineHeight: 1 }}>Spot the Sucker.</div>
+          <div style={{ marginTop: 12, fontSize: 64, lineHeight: 1, color: "#c4b5fd" }}>Don&apos;t be the sucker.</div>
         </div>
-        <div style={{ fontSize: 28, color: "#3a342c" }}>Check any Solana token before you buy. Data provided by CoinGecko.</div>
+        <div style={{ fontSize: 28, color: "#ddd4f7" }}>Check any Solana token before you buy. Data provided by CoinGecko.</div>
       </div>
     ),
     { ...size },

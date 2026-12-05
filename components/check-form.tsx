@@ -62,21 +62,22 @@ export function CheckForm({ autoFocus = false, compact = false }: { autoFocus?: 
               setValue(event.target.value);
               if (error) setError(null);
             }}
-            className="h-14 w-full rounded-2xl border border-line bg-card px-4 pr-24 text-base text-ink shadow-sm outline-none placeholder:text-muted/70"
+            className="h-14 w-full rounded-2xl border border-white/15 bg-white/10 px-4 pr-24 font-mono text-base text-ink shadow-sm outline-none backdrop-blur placeholder:font-sans placeholder:text-white/55"
           />
           <button
             type="button"
             onClick={paste}
-            className="absolute top-1.5 right-1.5 inline-flex h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-paper"
+            className="absolute top-1.5 right-1.5 inline-flex h-11 items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-white/10"
           >
             Paste
           </button>
         </div>
         <button
           type="submit"
-          className="h-14 rounded-2xl bg-ink px-6 text-base font-semibold text-card hover:bg-ink/90"
+          className="btn-glow inline-flex h-14 items-center justify-center gap-2 rounded-2xl px-6 text-base font-semibold"
         >
           Check token
+          <span aria-hidden="true">→</span>
         </button>
       </div>
       {compact ? null : (

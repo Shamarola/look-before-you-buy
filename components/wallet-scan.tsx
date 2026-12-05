@@ -167,7 +167,7 @@ function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?
             type="button"
             onClick={onConnect}
             disabled={!ready || connecting}
-            className="min-h-12 rounded-full bg-ink px-5 font-semibold text-card disabled:opacity-60"
+            className="btn-glow min-h-12 rounded-full px-5 font-semibold disabled:opacity-60"
           >
             {connecting ? "Opening Phantom…" : "Connect Phantom"}
           </button>
@@ -200,9 +200,9 @@ function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?
               autoCorrect="off"
               spellCheck={false}
               placeholder="Solana wallet address"
-              className="h-14 min-w-0 flex-1 rounded-2xl border border-line bg-card px-4 text-base"
+              className="h-14 min-w-0 flex-1 rounded-2xl border border-white/15 bg-white/10 px-4 font-mono text-base text-ink placeholder:text-white/55"
             />
-            <button type="submit" className="inline-flex h-14 items-center justify-center rounded-2xl bg-ink px-5 font-semibold text-card">
+            <button type="submit" className="btn-glow inline-flex h-14 items-center justify-center rounded-2xl px-5 font-semibold">
               Scan address
             </button>
           </div>

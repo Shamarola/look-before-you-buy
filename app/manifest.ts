@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Check any Solana token before you buy.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f3eee4",
-    theme_color: "#1c1915",
+    background_color: "#1a1033",
+    theme_color: "#1a1033",
     lang: "en",
   };
 }

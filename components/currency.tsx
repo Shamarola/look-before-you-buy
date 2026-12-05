@@ -42,7 +42,7 @@ export function useCurrency() {
 export function CurrencySwitch() {
   const { currency, setCurrency } = useCurrency();
   return (
-    <div role="radiogroup" aria-label="Currency" className="flex rounded-full border border-line bg-card p-1">
+    <div role="radiogroup" aria-label="Currency" className="flex rounded-full border border-white/15 bg-white/10 p-1 backdrop-blur">
       {OPTIONS.map((option) => {
         const selected = currency === option.id;
         return (
@@ -52,7 +52,7 @@ export function CurrencySwitch() {
             role="radio"
             aria-checked={selected}
             onClick={() => setCurrency(option.id)}
-            className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium ${selected ? "bg-ink text-card" : "text-ink"}`}
+            className={`inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium ${selected ? "bg-[#c4b5fd] text-[#1a1033]" : "text-ink"}`}
           >
             {option.label}
           </button>

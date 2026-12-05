@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
-import { POINTS, scoreToken, verdictLabel } from "@/lib/scoring";
+import { scoreToken, verdictLabel } from "@/lib/scoring";
 import { mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
 import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
 import { TokenAvatar } from "./token-avatar";
@@ -17,6 +17,12 @@ const WASH: Record<ScoreResult["verdict"], string> = {
   green: "bg-okay-bg text-okay",
   yellow: "bg-care-bg text-care",
   red: "bg-risk-bg text-risk",
+};
+
+const PILL_GLOW: Record<ScoreResult["verdict"], string> = {
+  green: "bg-okay-bg text-okay shadow-[0_0_18px_rgb(80_200_140/0.45)]",
+  yellow: "bg-care-bg text-care shadow-[0_0_18px_rgb(220_160_40/0.4)]",
+  red: "bg-risk-bg text-risk shadow-[0_0_18px_rgb(220_80_70/0.45)]",
 };
 
 export function ReportView({
@@ -75,7 +81,7 @@ export function ReportView({
           This address is on Solana, but it isn&apos;t a coin. It may be someone&apos;s wallet. You can scan the tokens it holds, or go back and paste a token address.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
-          <Link href={`/wallet?address=${mint}`} className="inline-flex min-h-11 items-center rounded-full bg-ink px-5 font-semibold text-card">
+          <Link href={`/wallet?address=${mint}`} className="btn-glow inline-flex min-h-11 items-center rounded-full px-5 font-semibold">
             Scan this address
           </Link>
           <Link href="/#check" className="inline-flex min-h-11 items-center rounded-full border border-line bg-card px-5 font-medium">
@@ -115,53 +121,46 @@ export function ReportView({
         </p>
       ) : null}
 
-      <header className="mt-5 flex items-center gap-3">
-        <TokenAvatar mint={mint} symbol={symbol} imageUrl={shown.imageUrl} />
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 font-serif text-3xl font-semibold tracking-tight">
-            {name ? <span className="min-w-0 break-words">{name}</span> : null}
-            {symbol ? <span className="shrink-0">${symbol}</span> : null}
-            {!name && !symbol ? <span>This token</span> : null}
-          </h1>
-          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted">
-            {symbol ? <span className="font-medium text-ink">{symbol}</span> : null}
-            <code className="rounded-md bg-card px-1.5 py-0.5">{shortAddress(mint)}</code>
-            <CopyButton text={mint} label="Copy address" copiedLabel="Address copied" />
-            {market?.coingeckoCoinId ? <span>Listed on CoinGecko</span> : null}
-          </p>
-        </div>
-      </header>
-
-      {score ? (
-        <section aria-live="polite" className={`rise mt-6 rounded-[28px] px-6 py-7 sm:px-8 ${WASH[score.verdict]}`}>
-          <div className="flex items-start gap-4">
-            <VerdictIcon verdict={score.verdict} />
+      <section aria-live="polite" className={`rise mt-5 rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_20px_60px_rgb(8_4_24/0.35)] backdrop-blur-xl sm:p-7 ${score ? WASH[score.verdict] : ""}`}>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <TokenAvatar mint={mint} symbol={symbol} imageUrl={shown.imageUrl} />
             <div className="min-w-0">
-              <p className="text-sm font-semibold tracking-wide uppercase">
-                {score.waiting ? "Early read" : score.partial ? "Partial check" : "Full check"}
+              <h1 className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-3xl font-semibold tracking-tight">
+                {name ? <span className="min-w-0 break-words">{name}</span> : null}
+                {symbol ? <span className="shrink-0 text-spot">${symbol}</span> : null}
+                {!name && !symbol ? <span>This token</span> : null}
+              </h1>
+              <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-muted">
+                <code className="font-mono text-xs text-ink">{shortAddress(mint)}</code>
+                <CopyButton text={mint} label="Copy address" copiedLabel="Address copied" />
+                {market?.coingeckoCoinId ? <span>Listed on CoinGecko</span> : null}
               </p>
-              <h2 className="mt-1 font-serif text-5xl leading-none font-semibold tracking-tight sm:text-6xl">
-                {verdictLabel(score.verdict)}
-              </h2>
             </div>
           </div>
-          <p className="mt-4 max-w-xl text-lg leading-snug">{score.summary}</p>
-          <RiskMeter points={score.points} verdict={score.verdict} />
-          <p className="mt-4 text-sm opacity-80">Not financial advice. A checklist, not a promise.</p>
-        </section>
-      ) : (
-        <section aria-busy="true" aria-live="polite" className="mt-6 rounded-[28px] bg-card px-6 py-7">
-          <div className="flex items-center gap-4">
-            <div className="skeleton h-14 w-14 shrink-0 rounded-2xl" />
-            <div className="min-w-0 flex-1">
-              <div className="skeleton h-4 w-24" />
-              <div className="skeleton mt-3 h-12 w-2/3" />
+          {score ? (
+            <span className={`rounded-full px-3 py-1.5 text-sm font-semibold ${PILL_GLOW[score.verdict]}`}>
+              {score.waiting ? "Early read · " : ""}
+              {verdictLabel(score.verdict)}
+            </span>
+          ) : (
+            <div className="skeleton h-8 w-28 rounded-full" />
+          )}
+        </div>
+
+        {score ? (
+          <div className="mt-6 flex flex-col gap-5 sm:flex-row sm:items-center">
+            <RiskRing points={score.points} verdict={score.verdict} />
+            <div className="min-w-0">
+              <p className="max-w-xl text-lg leading-snug">{score.summary}</p>
+              <p className="mt-3 text-sm opacity-80">Not financial advice. A checklist, not a promise.</p>
             </div>
           </div>
-          <div className="skeleton mt-5 h-2 w-full" />
+        ) : (
           <CheckingSteps chainReady={Boolean(onchain)} marketReady={Boolean(market)} />
-        </section>
-      )}
+        )}
+        <KeyStats market={market} holders={holders} currency={currency} fx={fx} />
+      </section>
 
       <section className="mt-8" aria-label="Reasons">
         <h2 className="font-serif text-2xl font-semibold tracking-tight">Why we say that</h2>
@@ -288,30 +287,70 @@ function ReasonList({ reasons }: { reasons: Reason[] }) {
   );
 }
 
-function RiskMeter({ points, verdict }: { points: number; verdict: ScoreResult["verdict"] }) {
-  const scale = 60;
-  const capped = Math.min(points, scale);
-  const width = `${(capped / scale) * 100}%`;
-  const fill = verdict === "green" ? "bg-okay" : verdict === "yellow" ? "bg-care" : "bg-risk";
+function RiskRing({ points, verdict }: { points: number; verdict: ScoreResult["verdict"] }) {
+  const radius = 28;
+  const circ = 2 * Math.PI * radius;
+  const shown = Math.min(points, 100);
+  const offset = circ * (1 - shown / 100);
+  const color = verdict === "green" ? "#8eecc4" : verdict === "yellow" ? "#ffd58a" : "#ffb4ae";
   return (
-    <div className="mt-5 max-w-sm">
-      <div className="flex items-baseline justify-between gap-3 text-sm">
-        <span className="font-medium">Risk score {points}</span>
-        <span className="text-xs opacity-80">
-          Okay to {POINTS.greenMax} · Careful to {POINTS.yellowMax}
-        </span>
-      </div>
-      <div
-        className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/80"
-        role="meter"
-        aria-label={`Risk score ${points}`}
-        aria-valuemin={0}
-        aria-valuemax={scale}
-        aria-valuenow={capped}
-      >
-        <div className={`meter-fill h-full rounded-full ${fill}`} style={{ width }} />
+    <div
+      className="relative h-24 w-24 shrink-0"
+      role="meter"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={shown}
+      aria-label={`Risk score ${points} on a 0 to 100 ring`}
+    >
+      <svg viewBox="0 0 72 72" className="h-24 w-24 -rotate-90">
+        <circle cx="36" cy="36" r={radius} fill="none" stroke="rgb(255 255 255 / 0.16)" strokeWidth="6" />
+        <circle
+          cx="36"
+          cy="36"
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth="6"
+          strokeLinecap="round"
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          className="meter-fill"
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <span className="text-lg leading-none font-semibold tabular-nums">{points}</span>
+        <span className="mt-1 text-[10px] tracking-wide text-muted uppercase">score</span>
       </div>
     </div>
+  );
+}
+
+function KeyStats({
+  market,
+  holders,
+  currency,
+  fx,
+}: {
+  market: MarketFacts | null;
+  holders: HolderFact[];
+  currency: "usd" | "eur" | "sek";
+  fx: FxRates;
+}) {
+  const top = holders.find((holder) => !holder.isBurn) ?? holders[0];
+  const cells = [
+    { label: "Liquidity", value: market ? formatMoney(market.liquidityUsd, currency, fx) : "—" },
+    { label: "Holders", value: market?.holderCount != null ? market.holderCount.toLocaleString("en-US") : holders.length ? String(holders.length) : "—" },
+    { label: "Top holder", value: top ? `${Math.round(top.pct)}%` : "—" },
+  ];
+  return (
+    <dl className="mt-6 grid grid-cols-3 gap-2">
+      {cells.map((cell) => (
+        <div key={cell.label} className="min-w-0 rounded-2xl border border-white/10 bg-white/5 px-3 py-2">
+          <dt className="text-xs text-muted">{cell.label}</dt>
+          <dd className="mt-1 truncate text-sm font-semibold tabular-nums">{cell.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -326,7 +365,7 @@ function CheckingSteps({ chainReady, marketReady }: { chainReady: boolean; marke
       {steps.map((step) => (
         <li key={step.label} className="flex items-center gap-2">
           <span
-            className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] ${step.done ? "border-okay bg-okay text-white" : "border-line text-transparent"}`}
+            className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] ${step.done ? "border-[#14915a] bg-[#14915a] text-white" : "border-white/25 text-transparent"}`}
             aria-hidden="true"
           >
             ✓
@@ -338,24 +377,8 @@ function CheckingSteps({ chainReady, marketReady }: { chainReady: boolean; marke
   );
 }
 
-function VerdictIcon({ verdict }: { verdict: ScoreResult["verdict"] }) {
-  const tone = verdict === "green" ? "#0e6b3c" : verdict === "yellow" ? "#8a5a00" : "#9f2d22";
-  return (
-    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true" className="shrink-0">
-      <circle cx="28" cy="28" r="26" fill="white" fillOpacity="0.72" />
-      {verdict === "green" ? (
-        <path d="M17 29.5 L24.5 37 L39 20" fill="none" stroke={tone} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
-      ) : verdict === "yellow" ? (
-        <path d="M28 16v16M28 38.5v.5" fill="none" stroke={tone} strokeWidth="3.2" strokeLinecap="round" />
-      ) : (
-        <path d="M20 20 L36 36 M36 20 L20 36" fill="none" stroke={tone} strokeWidth="3.2" strokeLinecap="round" />
-      )}
-    </svg>
-  );
-}
-
 function ReasonIcon({ severity }: { severity: Reason["severity"] }) {
-  const tone = severity === "good" ? "#0e6b3c" : severity === "bad" ? "#9f2d22" : severity === "warn" ? "#8a5a00" : "#1c1915";
+  const tone = severity === "good" ? "#8eecc4" : severity === "bad" ? "#ffb4ae" : severity === "warn" ? "#ffd58a" : "#ddd4f7";
   return (
     <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" className="mt-0.5 shrink-0">
       <circle cx="14" cy="14" r="12" fill="none" stroke={tone} strokeWidth="1.6" />
@@ -588,7 +611,7 @@ function ShareButton({ symbol }: { symbol: string }) {
   return (
     <button
       type="button"
-      className="min-h-11 rounded-full bg-ink px-4 text-sm font-semibold text-card"
+      className="btn-glow min-h-11 rounded-full px-4 text-sm font-semibold"
       onClick={async () => {
         const url = window.location.href;
         const text = symbol
