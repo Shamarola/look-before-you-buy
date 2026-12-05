@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
-import { scoreToken, verdictLabel } from "@/lib/scoring";
+import { displayRiskScore, scoreToken, verdictLabel } from "@/lib/scoring";
 import { mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
 import type { Candle, FxRates, HolderFact, MarketFacts, OnchainFacts, Reason, ScoreResult } from "@/lib/types";
 import { TokenAvatar } from "./token-avatar";
@@ -290,19 +290,19 @@ function ReasonList({ reasons }: { reasons: Reason[] }) {
 function RiskRing({ points, verdict }: { points: number; verdict: ScoreResult["verdict"] }) {
   const radius = 28;
   const circ = 2 * Math.PI * radius;
-  const shown = Math.min(points, 100);
+  const shown = displayRiskScore(points);
   const offset = circ * (1 - shown / 100);
   const color = verdict === "green" ? "#8eecc4" : verdict === "yellow" ? "#ffd58a" : "#ffb4ae";
   return (
     <div
-      className="relative h-24 w-24 shrink-0"
+      className="relative h-28 w-28 shrink-0"
       role="meter"
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={shown}
-      aria-label={`Risk score ${points} on a 0 to 100 ring`}
+      aria-label={`Risk score ${shown} out of 100`}
     >
-      <svg viewBox="0 0 72 72" className="h-24 w-24 -rotate-90">
+      <svg viewBox="0 0 72 72" className="h-28 w-28 -rotate-90">
         <circle cx="36" cy="36" r={radius} fill="none" stroke="rgb(255 255 255 / 0.16)" strokeWidth="6" />
         <circle
           cx="36"
@@ -317,9 +317,10 @@ function RiskRing({ points, verdict }: { points: number; verdict: ScoreResult["v
           className="meter-fill"
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-lg leading-none font-semibold tabular-nums">{points}</span>
-        <span className="mt-1 text-[10px] tracking-wide text-muted uppercase">score</span>
+      <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+        <span className="text-[10px] leading-none font-medium tracking-wide">Risk score</span>
+        <span className="mt-1 text-xl leading-none font-semibold tabular-nums">{shown}</span>
+        <span className="mt-1 text-[11px] leading-none font-medium tabular-nums">/100</span>
       </div>
     </div>
   );

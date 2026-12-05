@@ -59,6 +59,63 @@ export const POINTS = {
   yellowMax: 39,
 } as const;
 
+/**
+ * Largest point total the 0–100 ring treats as full.
+ * One maximum from each stackable group. Higher totals clamp to 100.
+ * This does not move the verdict cutoffs in POINTS.
+ */
+export const RISK_POINT_CEILING =
+  POINTS.mintAuthority +
+  POINTS.freezeAuthority +
+  POINTS.nonTransferable +
+  POINTS.permanentDelegate +
+  POINTS.pausable +
+  POINTS.defaultFrozen +
+  POINTS.transferFeeHigh +
+  POINTS.transferHook +
+  POINTS.mintClose +
+  POINTS.top1 +
+  POINTS.liquidityDust +
+  POINTS.ageHour +
+  POINTS.priceCrash * 2 +
+  POINTS.thinVolume +
+  POINTS.fdvGap +
+  POINTS.honeypot +
+  POINTS.devHoldingHigh +
+  POINTS.sellTaxHigh +
+  POINTS.sellTax +
+  POINTS.sellPressure * 2 +
+  POINTS.washVolume +
+  POINTS.unlockedLp +
+  POINTS.liquidityDrain;
+
+/** Where each verdict sits on the 0–100 ring. */
+export const RISK_DISPLAY = {
+  max: 100,
+  okayMax: 34,
+  carefulMax: 69,
+  highMin: 70,
+} as const;
+
+function scaleBand(value: number, from: number, to: number, outFrom: number, outTo: number): number {
+  if (to === from) return outTo;
+  const t = (value - from) / (to - from);
+  return Math.round(outFrom + t * (outTo - outFrom));
+}
+
+/**
+ * Map an internal point total onto the 0–100 ring.
+ * Looks okay stays 0–34, be careful 35–69, and high risk 70–100.
+ * The verdict itself is still decided only by POINTS.greenMax and POINTS.yellowMax.
+ */
+export function displayRiskScore(points: number): number {
+  const raw = Number.isFinite(points) ? Math.max(0, points) : 0;
+  if (raw <= POINTS.greenMax) return scaleBand(raw, 0, POINTS.greenMax, 0, RISK_DISPLAY.okayMax);
+  if (raw <= POINTS.yellowMax) return scaleBand(raw, POINTS.greenMax, POINTS.yellowMax, RISK_DISPLAY.okayMax, RISK_DISPLAY.carefulMax);
+  const capped = Math.min(raw, RISK_POINT_CEILING);
+  return scaleBand(capped, POINTS.yellowMax, RISK_POINT_CEILING, RISK_DISPLAY.highMin, RISK_DISPLAY.max);
+}
+
 export const RULES: { title: string; plain: string; points: string }[] = [
   {
     title: "Someone can still mint more coins",

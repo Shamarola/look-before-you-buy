@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { exampleMarket, exampleOnchain, EXAMPLE_MINT } from "./example-risk";
-import { scoreToken, POINTS, verdictLabel } from "./scoring";
+import { displayRiskScore, scoreToken, POINTS, RISK_DISPLAY, RISK_POINT_CEILING, verdictLabel } from "./scoring";
 import { EMPTY_EXTENSIONS, type MarketFacts, type OnchainFacts } from "./types";
 
 const JUP = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
@@ -255,5 +255,49 @@ describe("scoreToken", () => {
       expect(text).not.toContain("sucker");
       expect(text).not.toContain("you idiot");
     }
+  });
+});
+
+describe("displayRiskScore", () => {
+  it("maps each verdict band onto the 0–100 ring", () => {
+    expect(RISK_POINT_CEILING).toBeGreaterThan(POINTS.yellowMax);
+    expect(displayRiskScore(0)).toBe(0);
+    expect(displayRiskScore(POINTS.greenMax)).toBe(RISK_DISPLAY.okayMax);
+    expect(displayRiskScore(POINTS.greenMax + 1)).toBe(RISK_DISPLAY.okayMax + 1);
+    expect(displayRiskScore(POINTS.yellowMax)).toBe(RISK_DISPLAY.carefulMax);
+    expect(displayRiskScore(POINTS.yellowMax + 1)).toBe(RISK_DISPLAY.highMin);
+    expect(displayRiskScore(RISK_POINT_CEILING)).toBe(RISK_DISPLAY.max);
+    expect(displayRiskScore(RISK_POINT_CEILING + 80)).toBe(RISK_DISPLAY.max);
+    expect(displayRiskScore(Number.NaN)).toBe(0);
+  });
+
+  it("stays inside the band for that point total and never moves backwards", () => {
+    let previous = 0;
+    for (let points = 0; points <= RISK_POINT_CEILING + 5; points += 1) {
+      const shown = displayRiskScore(points);
+      expect(shown).toBeGreaterThanOrEqual(previous);
+      expect(shown).toBeLessThanOrEqual(100);
+      if (points <= POINTS.greenMax) expect(shown).toBeLessThanOrEqual(RISK_DISPLAY.okayMax);
+      else if (points <= POINTS.yellowMax) {
+        expect(shown).toBeGreaterThanOrEqual(35);
+        expect(shown).toBeLessThanOrEqual(RISK_DISPLAY.carefulMax);
+      } else expect(shown).toBeGreaterThanOrEqual(RISK_DISPLAY.highMin);
+      previous = shown;
+    }
+  });
+
+  it("shows the high-risk example on the ring without changing its verdict", () => {
+    const score = scoreToken({
+      mint: EXAMPLE_MINT,
+      onchain: exampleOnchain(),
+      market: exampleMarket(NOW),
+      now: NOW,
+    });
+    expect(score.verdict).toBe("red");
+    expect(score.points).toBeGreaterThan(100);
+    const shown = displayRiskScore(score.points);
+    expect(shown).toBeGreaterThanOrEqual(70);
+    expect(shown).toBeLessThanOrEqual(100);
+    expect(score.points).not.toBe(shown);
   });
 });
