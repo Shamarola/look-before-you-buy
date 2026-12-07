@@ -25,6 +25,8 @@ html {
 body {
   min-height: 100vh;
   overflow-x: clip;
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
   color: var(--color-ink);
   background:
     radial-gradient(520px 360px at 12% -8%, rgb(196 181 253 / 0.38), transparent 62%),

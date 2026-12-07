@@ -4,8 +4,8 @@ import { Mark } from "./mark";
 
 export function SiteHeader() {
   return (
-    <header className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
-      <Link href="/" className="flex w-fit items-center gap-2.5 rounded-2xl">
+    <header className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-4 sm:flex-row sm:items-center">
+      <Link href="/" className="flex min-h-11 w-fit items-center gap-2.5 rounded-2xl">
         <Mark />
         <span>
           <span className="block text-base font-semibold tracking-tight">Spot the Sucker</span>

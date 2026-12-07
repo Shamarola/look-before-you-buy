@@ -184,7 +184,7 @@ function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?
           <p>
             Connected <span className="font-medium">{short(publicKey?.toBase58() || "")}</span>
           </p>
-          <button type="button" onClick={() => disconnect().catch(() => undefined)} className="underline">
+          <button type="button" onClick={() => disconnect().catch(() => undefined)} className="inline-flex min-h-11 items-center underline">
             Disconnect
           </button>
         </div>
@@ -221,7 +221,8 @@ function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?
 
       {loading ? (
         <div className="mt-8" aria-busy="true">
-          <p className="text-muted">Reading the tokens in this wallet…</p>
+          <p className="text-base font-medium">Reading the tokens in this wallet…</p>
+          <p className="mt-1 text-sm text-muted">This can take a few seconds. Nothing is sent from your wallet.</p>
           <div className="mt-3 space-y-2">
             <div className="skeleton h-20 w-full" />
             <div className="skeleton h-20 w-full" />
@@ -243,24 +244,26 @@ function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?
             <p className="mt-2 text-sm text-muted">Values are missing because the server has no CoinGecko key. Verdicts still use the blockchain.</p>
           ) : null}
           {holdings.length === 0 ? (
-            <p className="mt-6 rounded-2xl bg-card px-4 py-5">No regular tokens showed up. Collectibles and empty balances are hidden.</p>
+            <p className="mt-6 rounded-2xl border border-line bg-card px-4 py-5 text-base leading-relaxed">
+              No tokens to show yet. Collectibles and empty balances stay hidden. Try another address, or check one token from the home page.
+            </p>
           ) : (
             <ul className="mt-4 flex flex-col gap-2">
               {holdings.map((row) => (
                 <li key={row.mint}>
                   <Link
                     href={`/check/${row.mint}`}
-                    className="flex items-center gap-3 rounded-2xl border border-line bg-card px-3 py-3 hover:border-ink"
+                    className="flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-3 py-3 hover:border-ink"
                   >
                     <TokenAvatar mint={row.mint} symbol={row.symbol} imageUrl={row.imageUrl} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{row.symbol || "Unknown token"}</span>
-                      <span className="block text-sm text-muted">
+                      <span className="block truncate text-sm text-muted">
                         {formatBalance(row.uiAmount)}
                         {row.valueUsd != null ? ` · ${formatMoney(row.valueUsd, currency, fx)}` : " · price unknown"}
                       </span>
                     </span>
-                    <span className={`rounded-full px-3 py-1 text-sm font-semibold ${PILL[row.verdict]}`}>{LABEL[row.verdict]}</span>
+                    <span className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold whitespace-nowrap ${PILL[row.verdict]}`}>{LABEL[row.verdict]}</span>
                   </Link>
                 </li>
               ))}
