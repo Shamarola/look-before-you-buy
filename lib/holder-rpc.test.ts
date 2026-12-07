@@ -3,6 +3,9 @@ import {
   EMPTY_HOLDER_CACHE_MS,
   FULL_ONCHAIN_CACHE_MS,
   HolderRpcError,
+  RETRY_BACKOFF_MAX_MS,
+  RETRY_BACKOFF_MIN_MS,
+  holderRetryDelayMs,
   holderRpcLogLine,
   isRetryableHolderError,
   loadHolderFacts,
@@ -26,6 +29,19 @@ function timeoutError(): HolderRpcError {
   });
 }
 
+function overloadedError(): HolderRpcError {
+  return new HolderRpcError({
+    method: "getTokenLargestAccounts",
+    httpStatus: 200,
+    code: -32603,
+    rpcMessage: "account index service overloaded, please try again.",
+    timedOut: false,
+    durationMs: 120,
+  });
+}
+
+const noWait = async () => undefined;
+
 function largestOk() {
   return { value: [{ address: ACCOUNT, amount: "250" }] };
 }
@@ -47,10 +63,52 @@ describe("loadHolderFacts", () => {
       }
       return ownersOk();
     };
-    const holders = await loadHolderFacts(call, MINT, BigInt(1000), () => undefined);
+    const holders = await loadHolderFacts(call, MINT, BigInt(1000), () => undefined, noWait);
     expect(largestTries).toBe(2);
     expect(calls.filter((method) => method === "getTokenLargestAccounts")).toHaveLength(2);
     expect(holders).toEqual([{ owner: OWNER, pct: 25, isBurn: false }]);
+  });
+
+  it("retries JSON-RPC -32603 once after a short backoff, then keeps the successful read", async () => {
+    const delays: number[] = [];
+    const logged: number[] = [];
+    let largestTries = 0;
+    const call: HolderCaller = async (method) => {
+      if (method === "getTokenLargestAccounts") {
+        largestTries += 1;
+        if (largestTries === 1) throw overloadedError();
+        return largestOk();
+      }
+      return ownersOk();
+    };
+    const holders = await loadHolderFacts(
+      call,
+      MINT,
+      BigInt(1000),
+      (entry) => logged.push(entry.code ?? 0),
+      async (ms) => {
+        delays.push(ms);
+      },
+      () => 0.5,
+    );
+    expect(largestTries).toBe(2);
+    expect(delays).toEqual([holderRetryDelayMs(() => 0.5)]);
+    expect(delays[0]).toBeGreaterThanOrEqual(RETRY_BACKOFF_MIN_MS);
+    expect(delays[0]).toBeLessThanOrEqual(RETRY_BACKOFF_MAX_MS);
+    expect(logged).toEqual([-32603]);
+    expect(holders).toEqual([{ owner: OWNER, pct: 25, isBurn: false }]);
+    expect(isRetryableHolderError(overloadedError())).toBe(true);
+  });
+
+  it("returns an empty list after a second -32603 so the result is not a thrown failure", async () => {
+    let calls = 0;
+    const call: HolderCaller = async () => {
+      calls += 1;
+      throw overloadedError();
+    };
+    const holders = await loadHolderFacts(call, MINT, BigInt(1000), () => undefined, noWait);
+    expect(calls).toBe(2);
+    expect(holders).toEqual([]);
   });
 
   it("does not retry a hard JSON-RPC error from the provider", async () => {
@@ -66,7 +124,7 @@ describe("loadHolderFacts", () => {
         durationMs: 56,
       });
     };
-    const holders = await loadHolderFacts(call, MINT, BigInt(1000), () => undefined);
+    const holders = await loadHolderFacts(call, MINT, BigInt(1000), () => undefined, noWait);
     expect(calls).toBe(1);
     expect(holders).toEqual([]);
     expect(isRetryableHolderError(new HolderRpcError({

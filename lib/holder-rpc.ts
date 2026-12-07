@@ -4,6 +4,12 @@ export const LARGEST_TIMEOUT_MS = 8_000;
 export const OWNER_TIMEOUT_MS = 4_000;
 export const EMPTY_HOLDER_CACHE_MS = 10_000;
 export const FULL_ONCHAIN_CACHE_MS = 90_000;
+export const RETRY_BACKOFF_MIN_MS = 300;
+export const RETRY_BACKOFF_MAX_MS = 800;
+
+/** Two largest-account attempts, including backoff, stay inside this window. */
+const HOLDER_BUDGET_MS = LARGEST_TIMEOUT_MS * 2;
+const MIN_ATTEMPT_MS = 250;
 
 const BURN_OWNERS = new Set([
   "1nc1nerator11111111111111111111111111111111",
@@ -74,12 +80,18 @@ export function logHolderRpc(entry: {
   console.info(holderRpcLogLine(entry));
 }
 
-/** Timeouts and rate limits are worth one more try. A hard provider error is not. */
+/** Timeouts, rate limits, and a transient internal error are worth one more try. A hard provider error is not. */
 export function isRetryableHolderError(error: HolderRpcError): boolean {
   if (error.timedOut) return true;
   if (error.httpStatus === 429 || error.httpStatus === 502 || error.httpStatus === 503 || error.httpStatus === 504) return true;
-  if (error.code === -32005) return true;
+  if (error.code === -32005 || error.code === -32603) return true;
   return /429|too many requests|rate limit/i.test(error.rpcMessage);
+}
+
+/** 300–800ms, inclusive, so a retry is not immediate and not a long wait. */
+export function holderRetryDelayMs(random: () => number = Math.random): number {
+  const span = RETRY_BACKOFF_MAX_MS - RETRY_BACKOFF_MIN_MS;
+  return RETRY_BACKOFF_MIN_MS + Math.floor(random() * (span + 1));
 }
 
 export function onchainCacheTtlMs(holders: { length: number } | null | undefined): number {
@@ -144,8 +156,10 @@ function toHolders(rows: { address: string; amount: string }[], owners: Map<numb
 }
 
 /**
- * Largest accounts first, one batched owner lookup after. A timeout or 429 is retried once.
- * A provider error such as "too heavy" is logged and returned empty so CoinGecko can fill in.
+ * Largest accounts first, one batched owner lookup after.
+ * A timeout, 429, or JSON-RPC -32603 is retried once after a short jittered backoff,
+ * and the second call only starts when it still fits in the two-attempt budget.
+ * A hard provider error such as "too heavy" is logged and returned empty so CoinGecko can fill in.
  * If the owner lookup fails, the token-account address is used so the percentages are kept.
  */
 export async function loadHolderFacts(
@@ -153,11 +167,17 @@ export async function loadHolderFacts(
   mint: string,
   supply: bigint,
   log: (entry: { method: string; httpStatus: number | null; code: number | null; message: string | null; ms: number }) => void = logHolderRpc,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  random: () => number = Math.random,
 ): Promise<HolderFact[]> {
   if (supply <= BigInt(0)) return [];
+  const started = Date.now();
+  const remaining = () => HOLDER_BUDGET_MS - (Date.now() - started);
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const timeout = Math.min(LARGEST_TIMEOUT_MS, remaining());
+    if (timeout < MIN_ATTEMPT_MS) return [];
     try {
-      const largest = await call("getTokenLargestAccounts", [mint], LARGEST_TIMEOUT_MS);
+      const largest = await call("getTokenLargestAccounts", [mint], timeout);
       const rows = parseLargest(largest).slice(0, 20);
       if (rows.length === 0) return [];
       let owners = new Map<number, string>();
@@ -188,7 +208,12 @@ export async function loadHolderFacts(
         message: info.rpcMessage,
         ms: info.durationMs,
       });
-      if (attempt === 0 && isRetryableHolderError(info)) continue;
+      if (attempt === 0 && isRetryableHolderError(info)) {
+        const delay = holderRetryDelayMs(random);
+        if (remaining() < delay + MIN_ATTEMPT_MS) return [];
+        await sleep(delay);
+        continue;
+      }
       return [];
     }
   }
