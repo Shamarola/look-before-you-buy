@@ -1,19 +1,34 @@
 type Entry = { expires: number; value: unknown };
 
+const MAX_ENTRIES = 400;
 const store = new Map<string, Entry>();
 
+export function normalizeCacheKey(key: string): string {
+  return key.trim().replace(/\s+/g, " ");
+}
+
 export function cacheGet<T>(key: string): T | undefined {
-  const hit = store.get(key);
+  const id = normalizeCacheKey(key);
+  const hit = store.get(id);
   if (!hit) return undefined;
   if (hit.expires <= Date.now()) {
-    store.delete(key);
+    store.delete(id);
     return undefined;
   }
+  store.delete(id);
+  store.set(id, hit);
   return hit.value as T;
 }
 
 export function cacheSet(key: string, value: unknown, ttlMs: number) {
-  store.set(key, { expires: Date.now() + ttlMs, value });
+  const id = normalizeCacheKey(key);
+  if (store.has(id)) store.delete(id);
+  while (store.size >= MAX_ENTRIES) {
+    const oldest = store.keys().next().value;
+    if (oldest === undefined) break;
+    store.delete(oldest);
+  }
+  store.set(id, { expires: Date.now() + ttlMs, value });
 }
 
 export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {

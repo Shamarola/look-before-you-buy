@@ -21,12 +21,13 @@ export function TokenAvatar({
 }) {
   const [failed, setFailed] = useState(false);
   const letter = (symbol || mint || "•").replace(/^\$/, "").slice(0, 1).toUpperCase() || "•";
-  if (imageUrl && !failed) {
+  const src = imageUrl ? `/api/image?url=${encodeURIComponent(imageUrl)}` : null;
+  if (src && !failed) {
     return (
-      // Remote logos come from many hosts. A plain image avoids optimizer allow-lists.
+      // Logos are proxied through our image route so the page CSP can stay on this origin.
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={imageUrl}
+        src={src}
         alt=""
         width={48}
         height={48}

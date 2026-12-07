@@ -1,4 +1,5 @@
 import { cacheGet, cacheSet } from "./cache";
+import { readJsonLimited } from "./limited-fetch";
 import type { FxRates } from "./types";
 
 export type CgFailure = "NO_API_KEY" | "NOT_FOUND" | "RATE_LIMIT" | "UPSTREAM";
@@ -93,7 +94,7 @@ export async function cgGet(pathWithQuery: string, ttlMs = 90_000): Promise<CgRe
         message: `CoinGecko returned ${response.status}.`,
       };
     }
-    const body: unknown = await response.json();
+    const body = await readJsonLimited(response, 1_000_000);
     cacheSet(cacheKey, body, ttlMs);
     return { ok: true, status: response.status, body };
   } catch (error) {

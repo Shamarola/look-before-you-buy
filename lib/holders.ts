@@ -27,6 +27,20 @@ function holderLabel(holder: HolderFact): string | null {
   return label ? label : null;
 }
 
+export type HolderSource = "chain" | "coingecko";
+
+/** Prefer on-chain largest accounts. Use CoinGecko top holders only when that list is empty. */
+export function resolveHolders(
+  onchain: { holders?: HolderFact[] | null } | null | undefined,
+  market: { topHolders?: HolderFact[] | null } | null | undefined,
+): { holders: HolderFact[]; source: HolderSource | null } {
+  const chain = (onchain?.holders ?? []).filter((holder) => holder.pct > 0);
+  if (chain.length > 0) return { holders: chain, source: "chain" };
+  const coingecko = (market?.topHolders ?? []).filter((holder) => holder.pct > 0);
+  if (coingecko.length > 0) return { holders: coingecko, source: "coingecko" };
+  return { holders: [], source: null };
+}
+
 export function summarizeHolders(holders: HolderFact[], poolAddresses: readonly string[] = []) {
   const pools = new Set(poolAddresses);
   const ranked = holders

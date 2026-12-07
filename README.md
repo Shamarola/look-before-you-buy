@@ -14,7 +14,7 @@ Built from 1 Dec 2026 for the CoinGecko Superteam Earn hackathon track [Long Tai
 
 - Paste a Solana address, or a pump.fun, DexScreener, GeckoTerminal, Birdeye, or Jupiter link.
 - Get one verdict: looks okay, be careful, or high risk, with a 0–100 risk ring and the reasons in plain words.
-- See who holds the supply: the top accounts as bars, with burn addresses and known pools labeled, and “Top wallets own X%” counted without them.
+- See who holds the supply: the top accounts as bars, with burn addresses and known pools labeled, and “Top wallets own X%” counted without them. If the chain list is missing, the same chart uses CoinGecko’s top holders.
 - Recent checks stay on this device only (no account). Re-checking a coin updates that row.
 - Share the verdict on X. The check URL unfurls a card with the score and the top flags.
 - Scan a Phantom wallet, or paste a wallet address, and open any coin it holds.
@@ -100,8 +100,9 @@ Copy `.env.example`. Expected production setting, including Vercel:
 | --- | --- |
 | `COINGECKO_API_KEY` | your CoinGecko key (never commit it) |
 | `COINGECKO_API_TIER` | `pro` |
-| `SOLANA_RPC_URL` | optional. Server Solana reads. Defaults to public mainnet (`https://api.mainnet-beta.solana.com`). A Helius URL works here |
-| `NEXT_PUBLIC_SOLANA_RPC_URL` | optional. Browser wallet connection only. Same public fallback |
+| `SOLANA_RPC_URL` | optional. Server Solana reads only. Defaults to public mainnet. A Helius URL works here. Never put this URL in a `NEXT_PUBLIC_` variable. The key in a Helius URL would ship in the browser bundle |
+| `UPSTASH_REDIS_REST_URL` | optional. Shared rate limit across instances. Both this and the token must be set, or each server keeps its own memory |
+| `UPSTASH_REDIS_REST_TOKEN` | optional. Shared rate limit secret. Never commit it |
 
 `COINGECKO_API_TIER=pro` calls `https://pro-api.coingecko.com/api/v3` with the header `x-cg-pro-api-key`. A Pro key is rejected by the demo host. `analyst`, `lite`, and `enterprise` use that same Pro host and header.
 
@@ -111,12 +112,16 @@ If `COINGECKO_API_KEY` is empty, the app still reads the token on Solana and say
 
 ## Security
 
-- Check routes (`/api/market`, `/api/onchain`, `/api/identity`) and the verdict image share one sliding window per IP. A burst gets HTTP 429 and the page says to wait a minute. Wallet scans have their own, tighter limit.
-- A mint is accepted only when it is base58, 32–44 characters, and decodes to 32 bytes. Anything else is HTTP 400 and is not sent upstream.
-- Prices, chain reads, and the share-card verdict are kept in memory for about 90 seconds, and successful responses send `Cache-Control` for the same window.
-- Every response sets a Content-Security-Policy (images can still load over https, and the browser wallet can reach public Solana and Helius), `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, a strict referrer policy, a locked-down Permissions-Policy, and HSTS.
-- `COINGECKO_API_KEY` and `SOLANA_RPC_URL` are read only on the server. They are not `NEXT_PUBLIC` and are not imported by client components. The browser wallet uses `NEXT_PUBLIC_SOLANA_RPC_URL` only.
+- Check routes (`/api/market`, `/api/onchain`, `/api/identity`, `/api/image`) and the verdict image share one sliding window per IP. The wallet scan is limited before its body is read. A burst gets HTTP 429. The limit is shared across instances only when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set. Without them, each server process keeps its own memory, which is not enough on Vercel. You can also turn on [Vercel Firewall](https://vercel.com/docs/vercel-firewall) rate limiting and bot protection in the project settings. That is optional.
+- The address used for the limit is Vercel's `x-vercel-forwarded-for` or the platform `request.ip`. The app does not trust the first hop of `X-Forwarded-For`.
+- A mint is accepted only when it is base58, 32–44 characters, and decodes to 32 bytes. Anything else is HTTP 400 and is not sent upstream. API routes accept GET and HEAD only, except `POST /api/wallet/scan`.
+- Prices, chain reads, and the share-card verdict are kept in memory for about 90 seconds, and successful responses send `Cache-Control` for the same window. Upstream calls time out and stop reading after a size cap.
+- Pages send a nonce-based Content-Security-Policy in production (`script-src` does not use `'unsafe-inline'` or `'unsafe-eval'`), plus `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, and `upgrade-insecure-requests` on https. Also `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, a strict referrer policy, a locked-down Permissions-Policy, and HSTS. `X-Powered-By` is off.
+- API errors are generic. Responses do not include upstream bodies, stack traces, or the RPC URL.
+- The share card does not fetch remote images. Any server-side image fetch is limited to a short allowlist (CoinGecko, ipfs.io, arweave.net, Jupiter), must be `image/*`, and is capped in size and time. Metadata JSON is https-only and does not follow redirects.
+- `COINGECKO_API_KEY` and `SOLANA_RPC_URL` are read only on the server. They are not `NEXT_PUBLIC` and are not imported by client components. The browser wallet uses the public mainnet endpoint. Never put a Helius URL in a `NEXT_PUBLIC_` variable.
 - Token names and symbols are stripped of control characters and markup before they are shown or drawn on the share card.
+- Dependency updates are opened by Dependabot. CodeQL runs on pull requests. See `SECURITY.md` for how to report a vulnerability.
 
 ## How CoinGecko API is used
 

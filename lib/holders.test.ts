@@ -1,10 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { summarizeHolders, TOP10_WALLET_WARN } from "./holders";
+import { resolveHolders, summarizeHolders, TOP10_WALLET_WARN } from "./holders";
 import type { HolderFact } from "./types";
 
 function holder(partial: Partial<HolderFact> & Pick<HolderFact, "owner" | "pct">): HolderFact {
   return { isBurn: false, ...partial };
 }
+
+describe("resolveHolders", () => {
+  it("keeps on-chain holders and falls back to CoinGecko when the chain list is empty", () => {
+    const chain = [holder({ owner: "chain", pct: 12 })];
+    const coingecko = [holder({ owner: "cg", pct: 24, label: "Exchange" })];
+    expect(resolveHolders({ holders: chain }, { topHolders: coingecko }).source).toBe("chain");
+    expect(resolveHolders({ holders: chain }, { topHolders: coingecko }).holders[0]?.owner).toBe("chain");
+    expect(resolveHolders({ holders: [] }, { topHolders: coingecko })).toMatchObject({
+      source: "coingecko",
+      holders: [expect.objectContaining({ owner: "cg", pct: 24 })],
+    });
+    expect(resolveHolders(null, { topHolders: coingecko }).source).toBe("coingecko");
+    expect(resolveHolders({ holders: [] }, { topHolders: [] }).source).toBeNull();
+  });
+});
 
 describe("summarizeHolders", () => {
   it("labels burns and pools and sums only wallets", () => {

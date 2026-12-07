@@ -1,5 +1,5 @@
 import { ageFrom, compactUsd } from "./format";
-import { summarizeHolders, TOP10_WALLET_WARN } from "./holders";
+import { resolveHolders, summarizeHolders, TOP10_WALLET_WARN } from "./holders";
 import { recognizedToken } from "./recognized";
 import type {
   HolderFact,
@@ -278,9 +278,9 @@ function roundPct(value: number): string {
 
 function holdersFromMarket(onchain: OnchainFacts | null, market: MarketFacts | null): OnchainFacts | null {
   if (!onchain?.isMint) return onchain;
-  const have = onchain.holders.some((holder) => !holder.isBurn && holder.pct > 0);
-  if (have || !market?.topHolders?.length) return onchain;
-  return { ...onchain, holders: market.topHolders };
+  const resolved = resolveHolders(onchain, market);
+  if (resolved.source !== "coingecko") return onchain;
+  return { ...onchain, holders: resolved.holders };
 }
 
 function sumPct(holders: { pct: number }[], count: number): number {
@@ -572,10 +572,23 @@ export function scoreToken(input: ScoreInput): ScoreResult {
         "chain-pending",
         "info",
         "Still reading the token on Solana",
-        "Minting, freezing, and wallet concentration come from the blockchain. Those facts are not in yet.",
+        "Minting and freezing come from the blockchain. Those facts are not in yet.",
         0,
       ),
     );
+    if (scope === "full") {
+      const fallback = resolveHolders(null, market);
+      if (fallback.source === "coingecko") {
+        reasons.push(
+          concentration(
+            fallback.holders,
+            Boolean(known),
+            !known && isVeryNewToken(input.mint, market, now),
+            market?.pools?.map((pool) => pool.address) ?? [],
+          ),
+        );
+      }
+    }
   } else if (!onchain.found || !onchain.isMint) {
     reasons.push(
       reason(

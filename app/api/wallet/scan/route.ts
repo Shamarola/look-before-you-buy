@@ -1,5 +1,7 @@
+import { cacheGet, cacheSet } from "@/lib/cache";
 import { cgConfig, cgGet, loadFx } from "@/lib/coingecko";
 import { allowRequest, clientIp, json } from "@/lib/http";
+import { readBodyLimited } from "@/lib/limited-fetch";
 import { normalizeTokenMarket } from "@/lib/normalize-market";
 import { isPubkey } from "@/lib/parse-mint";
 import { scoreToken } from "@/lib/scoring";
@@ -9,12 +11,13 @@ import { emptyMarket, type MarketFacts } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (!allowRequest(clientIp(request), 20, 60_000, "wallet")) {
+  if (!(await allowRequest(clientIp(request), 20, 60_000, "wallet"))) {
     return json({ ok: false, error: "rate", message: "Too many wallet scans. Wait a minute and try again." }, 429, 0);
   }
   let owner = "";
   try {
-    const body = (await request.json()) as { owner?: string };
+    const bytes = await readBodyLimited(request, 2_048);
+    const body = JSON.parse(new TextDecoder().decode(bytes)) as { owner?: string };
     owner = body.owner?.trim() ?? "";
   } catch {
     return json({ ok: false, error: "bad-body", message: "Send the wallet address to scan." }, 400, 0);
@@ -24,6 +27,8 @@ export async function POST(request: Request) {
   }
 
   const started = Date.now();
+  const cached = cacheGet<Record<string, unknown>>(`wallet:${owner}`);
+  if (cached) return json(cached, 200, 90);
   try {
     const scanned = await scanWallet(getConnection(), owner);
     const fx = await loadFx();
@@ -47,14 +52,16 @@ export async function POST(request: Request) {
       };
     });
     holdings.sort((a, b) => (b.valueUsd ?? -1) - (a.valueUsd ?? -1));
-    return json({
+    const payload = {
       ok: true,
       tookMs: Date.now() - started,
       fx,
       hidden: scanned.hidden,
       coingecko: cgConfig().configured,
       holdings,
-    });
+    };
+    cacheSet(`wallet:${owner}`, payload, 90_000);
+    return json(payload, 200, 90);
   } catch {
     return json(
       { ok: false, error: "rpc", message: "We couldn't read that wallet on Solana. Try again in a moment." },

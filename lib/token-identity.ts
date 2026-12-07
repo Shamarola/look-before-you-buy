@@ -1,3 +1,5 @@
+import { isBlockedHost } from "./blocked-host";
+
 export type TokenIdentity = {
   name: string | null;
   symbol: string | null;
@@ -9,8 +11,6 @@ export type OnchainName = {
   symbol: string | null;
   uri: string | null;
 };
-
-const MAX_JSON_BYTES = 200_000;
 
 export function cleanMetaString(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -70,7 +70,8 @@ export function toHttpUrl(value: string | null | undefined): string | null {
   }
   try {
     const url = new URL(raw);
-    if (url.protocol !== "https:") return null;
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (isBlockedHost(url.hostname)) return null;
     return url.toString();
   } catch {
     return null;
@@ -119,34 +120,3 @@ export function mergeTokenIdentity(parts: {
   return { name: pick("name"), symbol: pick("symbol"), imageUrl: pick("imageUrl") };
 }
 
-export async function fetchOffchainMetadata(uri: string): Promise<TokenIdentity | null> {
-  const url = toHttpUrl(uri);
-  if (!url) return null;
-  try {
-    const response = await fetch(url, { signal: AbortSignal.timeout(800), redirect: "follow" });
-    if (!response.ok) return null;
-    if (response.url && !response.url.startsWith("https://")) return null;
-    const declared = Number(response.headers.get("content-length") || 0);
-    if (declared > MAX_JSON_BYTES) return null;
-    const bytes = await response.arrayBuffer();
-    if (bytes.byteLength > MAX_JSON_BYTES) return null;
-    const parsed = parseOffchainMetadata(JSON.parse(new TextDecoder().decode(bytes)));
-    if (!parsed) return null;
-    return { name: parsed.name, symbol: parsed.symbol, imageUrl: parsed.imageUrl };
-  } catch {
-    return null;
-  }
-}
-
-export async function fetchJupiterIdentity(mint: string): Promise<TokenIdentity | null> {
-  try {
-    const response = await fetch(`https://lite-api.jup.ag/tokens/v2/search?query=${encodeURIComponent(mint)}`, {
-      signal: AbortSignal.timeout(800),
-      headers: { accept: "application/json" },
-    });
-    if (!response.ok) return null;
-    return parseJupiterSearch(await response.json(), mint);
-  } catch {
-    return null;
-  }
-}

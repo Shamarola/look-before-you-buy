@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
-import { summarizeHolders } from "@/lib/holders";
+import { resolveHolders, summarizeHolders } from "@/lib/holders";
 import { sanitizeTokenText } from "@/lib/sanitize";
 import { shareText, xIntentUrl } from "@/lib/share";
 import { displayRiskScore, scoreToken, verdictLabel } from "@/lib/scoring";
@@ -71,7 +71,8 @@ export function ReportView({
   });
   const name = sanitizeTokenText(shown.name, 80);
   const symbol = sanitizeTokenText(shown.symbol?.replace(/^\$/, ""), 16);
-  const holders = scoredOnchain?.holders ?? [];
+  const holderView = useMemo(() => resolveHolders(scoredOnchain, market), [scoredOnchain, market]);
+  const holders = holderView.holders;
 
   if (onchain && onchain.found && !onchain.isMint) {
     return (
@@ -196,7 +197,7 @@ export function ReportView({
       {market?.launchpad && !market.launchpad.completed ? (
         <LaunchCurve percent={market.launchpad.graduationPct} />
       ) : null}
-      <HolderChart holders={holders} poolAddresses={(market?.pools ?? []).map((pool) => pool.address)} />
+      <HolderChart holders={holders} source={holderView.source} poolAddresses={(market?.pools ?? []).map((pool) => pool.address)} />
       {market?.available ? <Chart candles={market.candles} currency={currency} fx={fx} /> : null}
       {market?.available ? <Pools market={market} currency={currency} fx={fx} /> : null}
       <MoreDetail market={market} />
@@ -420,7 +421,15 @@ function LaunchCurve({ percent }: { percent: number | null }) {
   );
 }
 
-function HolderChart({ holders, poolAddresses }: { holders: HolderFact[]; poolAddresses: string[] }) {
+function HolderChart({
+  holders,
+  source,
+  poolAddresses,
+}: {
+  holders: HolderFact[];
+  source: "chain" | "coingecko" | null;
+  poolAddresses: string[];
+}) {
   const summary = summarizeHolders(holders, poolAddresses);
   if (summary.display.length === 0) return null;
   const headline =
@@ -433,9 +442,8 @@ function HolderChart({ holders, poolAddresses }: { holders: HolderFact[]; poolAd
         Who holds the supply
       </h2>
       <p className="mt-1 text-lg font-semibold">{headline}</p>
-      <p className="mt-1 text-sm text-muted">
-        The biggest accounts from the chain. Burn addresses and known pools are labeled and left out of that figure.
-      </p>
+      <p className="mt-1 text-sm text-muted">Burn addresses and known pools are labeled and left out of that figure.</p>
+      <p className="text-xs tracking-wide text-muted uppercase">{source === "coingecko" ? "via CoinGecko" : "on-chain"}</p>
       <ul className="mt-4 flex flex-col gap-3">
         {summary.display.map((row) => {
           const width = Math.max(2, Math.min(100, row.pct));

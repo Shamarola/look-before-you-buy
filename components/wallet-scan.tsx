@@ -43,8 +43,11 @@ const LABEL: Record<VerdictLevel, string> = {
   red: "High risk",
 };
 
+/** Public mainnet only. Never put a keyed RPC URL in a NEXT_PUBLIC variable. */
+const PUBLIC_RPC = "https://api.mainnet-beta.solana.com";
+
 export function WalletScreen({ initialAddress }: { initialAddress?: string }) {
-  const endpoint = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com";
+  const endpoint = PUBLIC_RPC;
   const [ready, setReady] = useState(false);
   useEffect(() => setReady(true), []);
   const wallets = useMemo(() => (ready ? [new PhantomWalletAdapter()] : []), [ready]);

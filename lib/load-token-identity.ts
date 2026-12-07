@@ -3,10 +3,9 @@ import { unpack as unpackTokenMetadata } from "@solana/spl-token-metadata";
 import { PublicKey, type AccountInfo } from "@solana/web3.js";
 import { cacheGet, cacheSet } from "./cache";
 import { getConnection } from "./solana";
+import { fetchJupiterIdentity, fetchOffchainMetadata } from "./fetch-identity";
 import {
   cleanMetaString,
-  fetchJupiterIdentity,
-  fetchOffchainMetadata,
   mergeTokenIdentity,
   parseMetaplexMetadata,
   type OnchainName,

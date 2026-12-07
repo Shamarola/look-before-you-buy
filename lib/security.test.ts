@@ -81,6 +81,7 @@ describe("server-only secrets", () => {
     expect(keyReads.map((file) => path.relative(ROOT, file))).toEqual(["lib/coingecko.ts"]);
     const rpcReads = files().filter((file) => /process\.env\.SOLANA_RPC_URL\b/.test(readFileSync(file, "utf8")));
     expect(rpcReads.map((file) => path.relative(ROOT, file)).sort()).toEqual(["lib/solana.ts"]);
+    expect(files().some((file) => readFileSync(file, "utf8").includes("NEXT_PUBLIC_SOLANA_RPC_URL"))).toBe(false);
     expect(files().some((file) => readFileSync(file, "utf8").includes("NEXT_PUBLIC_COINGECKO"))).toBe(false);
   });
 
@@ -120,12 +121,12 @@ describe("sanitizeTokenText", () => {
 });
 
 describe("allowRequest", () => {
-  it("limits one bucket per IP and returns the friendly message", () => {
+  it("limits one bucket per IP and returns the friendly message", async () => {
     const ip = `limit-${Date.now()}`;
-    expect(allowRequest(ip, 2, 60_000, "check")).toBe(true);
-    expect(allowRequest(ip, 2, 60_000, "check")).toBe(true);
-    expect(allowRequest(ip, 2, 60_000, "check")).toBe(false);
-    expect(allowRequest(ip, 2, 60_000, "og")).toBe(true);
+    expect(await allowRequest(ip, 2, 60_000, "check")).toBe(true);
+    expect(await allowRequest(ip, 2, 60_000, "check")).toBe(true);
+    expect(await allowRequest(ip, 2, 60_000, "check")).toBe(false);
+    expect(await allowRequest(ip, 2, 60_000, "og")).toBe(true);
     expect(RATE_LIMIT_MESSAGE).toMatch(/wait a minute/i);
   });
 });

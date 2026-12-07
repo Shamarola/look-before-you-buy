@@ -62,6 +62,8 @@ describe("token identity", () => {
     expect(toHttpUrl("ipfs://ipfs/cid123")).toBe("https://ipfs.io/ipfs/cid123");
     expect(toHttpUrl("ar://tx123")).toBe("https://arweave.net/tx123");
     expect(toHttpUrl("http://example.com/a.json")).toBeNull();
+    expect(toHttpUrl("https://127.0.0.1/a.json")).toBeNull();
+    expect(toHttpUrl("https://169.254.169.254/latest")).toBeNull();
     expect(toHttpUrl("javascript:alert(1)")).toBeNull();
   });
 

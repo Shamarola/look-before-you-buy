@@ -185,6 +185,22 @@ describe("scoreToken", () => {
     expect(concentration?.title).not.toContain("55%");
   });
 
+  it("scores CoinGecko top holders when the chain read never arrives", () => {
+    const score = scoreToken({
+      mint: "unknownmint",
+      onchain: null,
+      market: market({
+        topHolders: [
+          { owner: "a", pct: 30, isBurn: false },
+          { owner: "b", pct: 25, isBurn: false },
+          { owner: "c", pct: 15, isBurn: false },
+        ],
+      }),
+      now: NOW,
+    });
+    expect(score.reasons.some((reason) => reason.title === "3 wallets hold 70% of the supply")).toBe(true);
+  });
+
   it("uses CoinGecko holders when the chain list is empty", () => {
     const score = scoreToken({
       mint: "unknownmint",

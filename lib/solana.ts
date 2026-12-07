@@ -13,6 +13,7 @@ import {
   unpackMint,
 } from "@solana/spl-token";
 import { Connection, PublicKey, type AccountInfo } from "@solana/web3.js";
+import { readJsonLimited } from "./limited-fetch";
 import { EMPTY_EXTENSIONS, type ExtensionFacts, type HolderFact, type OnchainFacts } from "./types";
 
 const BURN_OWNERS = new Set([
@@ -28,8 +29,20 @@ export function rpcUrl(): string {
   return process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
 }
 
+const RPC_TIMEOUT_MS = 4_000;
+
+function rpcFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(RPC_TIMEOUT_MS);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(input, { ...init, signal });
+}
+
 export function getConnection(): Connection {
-  return new Connection(rpcUrl(), { commitment: "confirmed", disableRetryOnRateLimit: true });
+  return new Connection(rpcUrl(), {
+    commitment: "confirmed",
+    disableRetryOnRateLimit: true,
+    fetch: rpcFetch,
+  });
 }
 
 function keyOrNull(key: PublicKey | null | undefined): string | null {
@@ -131,10 +144,6 @@ export async function readMint(connection: Connection, mintAddress: string): Pro
   return facts;
 }
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function retryableRpc(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /429|403|408|500|502|503|504|timeout|timed out|Too Many|block|ECONN|fetch failed|aborted/i.test(message);
@@ -143,18 +152,14 @@ function retryableRpc(error: unknown): boolean {
 async function readHoldersResilient(_primary: Connection, mint: PublicKey, supply: bigint): Promise<HolderFact[]> {
   const primaryUrl = rpcUrl();
   const fallback = PUBLIC_RPCS.find((url) => url !== primaryUrl) ?? PUBLIC_RPCS[0];
-  const plan = [
-    { url: primaryUrl, attempts: 2 },
-    ...(fallback && fallback !== primaryUrl ? [{ url: fallback, attempts: 1 }] : []),
-  ];
-  for (const step of plan) {
-    for (let attempt = 0; attempt < step.attempts; attempt += 1) {
-      try {
-        if (attempt > 0) await sleep(200);
-        return await readHoldersAt(step.url, mint, supply);
-      } catch (error) {
-        if (!retryableRpc(error)) return [];
-      }
+  const urls = [primaryUrl, ...(fallback && fallback !== primaryUrl ? [fallback] : [])];
+  const started = Date.now();
+  for (const url of urls) {
+    if (Date.now() - started > 4_500) break;
+    try {
+      return await readHoldersAt(url, mint, supply);
+    } catch (error) {
+      if (!retryableRpc(error)) return [];
     }
   }
   return [];
@@ -165,11 +170,11 @@ async function rpcCall(url: string, method: string, params: unknown): Promise<un
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(700),
+    signal: AbortSignal.timeout(2_000),
   });
-  if (!response.ok) throw new Error(`rpc ${response.status}`);
-  const body = (await response.json()) as { result?: unknown; error?: { message?: string } };
-  if (body.error) throw new Error(body.error.message || "rpc error");
+  if (!response.ok) throw new Error("rpc error");
+  const body = (await readJsonLimited(response, 750_000)) as { result?: unknown; error?: { message?: string } };
+  if (body.error) throw new Error("rpc error");
   return body.result;
 }
 

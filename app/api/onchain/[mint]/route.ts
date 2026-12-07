@@ -11,7 +11,7 @@ export async function GET(request: Request, context: { params: Promise<{ mint: s
   if (!isPubkey(address)) {
     return json({ ok: false, error: "bad-address", message: "That isn't a Solana address." }, 400, 0);
   }
-  if (!allowRequest(clientIp(request), 40, 60_000, "check")) return rateLimited();
+  if (!(await allowRequest(clientIp(request), 40, 60_000, "check"))) return rateLimited();
   const started = Date.now();
   try {
     const facts = await cached(`onchain:${address}`, 90_000, () => readMint(getConnection(), address));

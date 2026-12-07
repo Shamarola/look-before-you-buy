@@ -36,7 +36,7 @@ export default async function Image({ params }: { params: Promise<{ mint: string
   }
   const requestHeaders = await headers();
   const request = new Request("https://spot-the-sucker.vercel.app", { headers: requestHeaders });
-  if (!allowRequest(clientIp(request), 20, 60_000, "og")) {
+  if (!(await allowRequest(clientIp(request), 20, 60_000, "og"))) {
     return Response.json(
       { ok: false, error: "rate", message: RATE_LIMIT_MESSAGE },
       { status: 429, headers: { "cache-control": "no-store", "retry-after": "60" } },
