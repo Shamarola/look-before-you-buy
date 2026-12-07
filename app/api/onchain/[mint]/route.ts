@@ -1,4 +1,5 @@
 import { cached } from "@/lib/cache";
+import { onchainCacheTtlMs } from "@/lib/holder-rpc";
 import { allowRequest, clientIp, json, rateLimited } from "@/lib/http";
 import { isPubkey } from "@/lib/parse-mint";
 import { getConnection, readMint } from "@/lib/solana";
@@ -14,7 +15,7 @@ export async function GET(request: Request, context: { params: Promise<{ mint: s
   if (!(await allowRequest(clientIp(request), 40, 60_000, "check"))) return rateLimited();
   const started = Date.now();
   try {
-    const facts = await cached(`onchain:${address}`, 90_000, () => readMint(getConnection(), address));
+    const facts = await cached(`onchain:${address}`, (value) => onchainCacheTtlMs(value.holders), () => readMint(getConnection(), address));
     return json({ ok: true, tookMs: Date.now() - started, facts }, 200, 90);
   } catch {
     return json(

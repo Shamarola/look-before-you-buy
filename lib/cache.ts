@@ -31,10 +31,11 @@ export function cacheSet(key: string, value: unknown, ttlMs: number) {
   store.set(id, { expires: Date.now() + ttlMs, value });
 }
 
-export async function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+export async function cached<T>(key: string, ttlMs: number | ((value: T) => number), load: () => Promise<T>): Promise<T> {
   const hit = cacheGet<T>(key);
   if (hit !== undefined) return hit;
   const value = await load();
-  cacheSet(key, value, ttlMs);
+  const ttl = typeof ttlMs === "function" ? ttlMs(value) : ttlMs;
+  if (ttl > 0) cacheSet(key, value, ttl);
   return value;
 }

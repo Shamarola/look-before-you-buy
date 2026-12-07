@@ -13,15 +13,13 @@ import {
   unpackMint,
 } from "@solana/spl-token";
 import { Connection, PublicKey, type AccountInfo } from "@solana/web3.js";
+import {
+  HolderRpcError,
+  loadHolderFacts,
+  type HolderCaller,
+} from "./holder-rpc";
 import { readJsonLimited } from "./limited-fetch";
-import { EMPTY_EXTENSIONS, type ExtensionFacts, type HolderFact, type OnchainFacts } from "./types";
-
-const BURN_OWNERS = new Set([
-  "1nc1nerator11111111111111111111111111111111",
-  "11111111111111111111111111111111",
-]);
-
-const PUBLIC_RPCS = ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"];
+import { EMPTY_EXTENSIONS, type ExtensionFacts, type OnchainFacts } from "./types";
 
 const ZERO = PublicKey.default.toBase58();
 
@@ -144,68 +142,59 @@ export async function readMint(connection: Connection, mintAddress: string): Pro
   return facts;
 }
 
-function retryableRpc(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return /429|403|408|500|502|503|504|timeout|timed out|Too Many|block|ECONN|fetch failed|aborted/i.test(message);
-}
-
-async function readHoldersResilient(_primary: Connection, mint: PublicKey, supply: bigint): Promise<HolderFact[]> {
-  const primaryUrl = rpcUrl();
-  const fallback = PUBLIC_RPCS.find((url) => url !== primaryUrl) ?? PUBLIC_RPCS[0];
-  const urls = [primaryUrl, ...(fallback && fallback !== primaryUrl ? [fallback] : [])];
-  const started = Date.now();
-  for (const url of urls) {
-    if (Date.now() - started > 4_500) break;
+function holderCaller(url: string): HolderCaller {
+  return async (method, params, timeoutMs) => {
+    const started = Date.now();
     try {
-      return await readHoldersAt(url, mint, supply);
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      const durationMs = Date.now() - started;
+      let body: { result?: unknown; error?: { code?: number; message?: string } } | null = null;
+      try {
+        body = (await readJsonLimited(response, 750_000)) as { result?: unknown; error?: { code?: number; message?: string } };
+      } catch {
+        throw new HolderRpcError({
+          method,
+          httpStatus: response.status,
+          code: null,
+          rpcMessage: "unreadable body",
+          timedOut: false,
+          durationMs,
+        });
+      }
+      if (!response.ok || body?.error) {
+        throw new HolderRpcError({
+          method,
+          httpStatus: response.status,
+          code: typeof body?.error?.code === "number" ? body.error.code : null,
+          rpcMessage: body?.error?.message || "http error",
+          timedOut: false,
+          durationMs,
+        });
+      }
+      return body.result;
     } catch (error) {
-      if (!retryableRpc(error)) return [];
+      if (error instanceof HolderRpcError) throw error;
+      const raw = error instanceof Error ? error.message : "rpc error";
+      const timedOut = error instanceof Error && /abort|timeout/i.test(`${error.name} ${error.message}`);
+      throw new HolderRpcError({
+        method,
+        httpStatus: null,
+        code: null,
+        rpcMessage: raw,
+        timedOut,
+        durationMs: Date.now() - started,
+      });
     }
-  }
-  return [];
-}
-
-async function rpcCall(url: string, method: string, params: unknown): Promise<unknown> {
-  const response = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    signal: AbortSignal.timeout(2_000),
-  });
-  if (!response.ok) throw new Error("rpc error");
-  const body = (await readJsonLimited(response, 750_000)) as { result?: unknown; error?: { message?: string } };
-  if (body.error) throw new Error("rpc error");
-  return body.result;
-}
-
-async function readHoldersAt(url: string, mint: PublicKey, supply: bigint): Promise<HolderFact[]> {
-  if (supply <= BigInt(0)) return [];
-  const largest = (await rpcCall(url, "getTokenLargestAccounts", [mint.toBase58()])) as {
-    value?: { address: string; amount: string }[];
   };
-  const rows = (largest?.value ?? []).slice(0, 20);
-  if (rows.length === 0) return [];
-  const accounts = (await rpcCall(url, "getMultipleAccounts", [
-    rows.map((row) => row.address),
-    { encoding: "jsonParsed" },
-  ])) as { value?: ({ data?: { parsed?: { info?: { owner?: string } } } } | null)[] };
-  const byOwner = new Map<string, bigint>();
-  rows.forEach((row, index) => {
-    const owner = accounts.value?.[index]?.data?.parsed?.info?.owner;
-    if (!owner) return;
-    const amount = BigInt(row.amount);
-    byOwner.set(owner, (byOwner.get(owner) ?? BigInt(0)) + amount);
-  });
-  const holders: HolderFact[] = [];
-  for (const [owner, amount] of byOwner) {
-    holders.push({
-      owner,
-      pct: Number((amount * BigInt(10000)) / supply) / 100,
-      isBurn: BURN_OWNERS.has(owner),
-    });
-  }
-  holders.sort((a, b) => b.pct - a.pct);
-  return holders.slice(0, 10);
+}
+
+async function readHoldersResilient(_primary: Connection, mint: PublicKey, supply: bigint) {
+  return loadHolderFacts(holderCaller(rpcUrl()), mint.toBase58(), supply);
 }
 
 export type WalletDraft = {
