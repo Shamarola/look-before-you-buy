@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { CHAIN_GIVE_UP_MS, CHAIN_SLOW_MS, nextChainPhase, type ChainPhase } from "@/lib/chain-phase";
 import { isPubkey } from "@/lib/parse-mint";
 import { rememberCheck } from "@/lib/recent";
 import { recognizedToken } from "@/lib/recognized";
@@ -30,6 +31,7 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
   const [identity, setIdentity] = useState<TokenIdentity | null>(null);
   const [done, setDone] = useState(false);
   const [rateNote, setRateNote] = useState<string | null>(null);
+  const [chainPhase, setChainPhase] = useState<ChainPhase>("loading");
 
   useEffect(() => {
     setActiveMint(address);
@@ -53,6 +55,18 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
     setFullMs(null);
     setDone(false);
     setRateNote(null);
+    setChainPhase("loading");
+    let chainSettled = false;
+    const settleChain = (event: "ready" | "error") => {
+      chainSettled = true;
+      setChainPhase((phase) => nextChainPhase(phase, event));
+    };
+    const slowTimer = window.setTimeout(() => {
+      if (!chainSettled) setChainPhase((phase) => nextChainPhase(phase, "slow"));
+    }, CHAIN_SLOW_MS);
+    const giveUpTimer = window.setTimeout(() => {
+      if (!chainSettled) setChainPhase((phase) => nextChainPhase(phase, "giveUp"));
+    }, CHAIN_GIVE_UP_MS);
 
     const finish = () => {
       setFullMs(Math.round(performance.now() - started));
@@ -64,14 +78,19 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
       const body = (await response.json()) as { ok?: boolean; message?: string; facts?: OnchainFacts };
       if (response.status === 429) {
         setRateNote(body.message || "Too many checks. Wait a minute and try again.");
+        chainSettled = true;
+        setChainPhase("ready");
         return null;
       }
+      if (controller.signal.aborted) return null;
       if (!body.ok || !body.facts) {
         setChainError(body.message || "Solana didn't answer.");
+        settleChain("error");
         return null;
       }
       setOnchain(body.facts);
       setChainError(null);
+      settleChain("ready");
       return body.facts;
     }
 
@@ -100,6 +119,9 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
               router.replace(`/check/${resolved}`);
             }
             await loadChain(resolved);
+          } else {
+            chainSettled = true;
+            setChainPhase("ready");
           }
           finish();
           return;
@@ -130,13 +152,20 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
         finish();
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
-        setChainError("The check failed before it finished. Try again.");
+        if (!controller.signal.aborted) {
+          setChainError("The check failed before it finished. Try again.");
+          settleChain("error");
+        }
         finish();
       }
     }
 
     void run();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(giveUpTimer);
+    };
   }, [address, lookup, attempt, router]);
 
   useEffect(() => {
@@ -191,9 +220,12 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
         <CheckForm compact />
       </div>
       {rateNote ? (
-        <p role="alert" className="mx-auto mt-4 max-w-3xl rounded-2xl bg-care-bg px-5 py-3 text-sm text-care">
-          {rateNote}
-        </p>
+        <div role="alert" className="mx-auto mt-4 w-full max-w-3xl px-5">
+          <div className="rounded-2xl border border-care/40 bg-care-bg px-4 py-4 text-care">
+            <p className="text-base font-semibold">Please wait a minute</p>
+            <p className="mt-1 text-sm leading-relaxed">{rateNote}</p>
+          </div>
+        </div>
       ) : null}
       <ReportView
         mint={activeMint}
@@ -205,8 +237,9 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
         chainError={chainError}
         note={note}
         identity={identity}
+        chainPhase={chainPhase}
       />
-      {chainError || (market && !market.available && market.reason !== "NO_API_KEY") ? (
+      {chainError || chainPhase === "timedOut" || (market && !market.available && market.reason !== "NO_API_KEY") ? (
         <div className="mx-auto max-w-3xl px-5">
           <button
             type="button"

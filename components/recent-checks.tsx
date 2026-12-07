@@ -49,20 +49,20 @@ export function RecentChecks() {
               key={item.mint}
               className="flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-3 py-2 shadow-[0_12px_32px_rgb(8_4_24/0.25)] backdrop-blur"
             >
-              <Link href={`/check/${item.mint}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+              <Link href={`/check/${item.mint}`} className="flex min-h-16 min-w-0 flex-1 items-center gap-3">
                 <TokenAvatar mint={item.mint} symbol={item.symbol} imageUrl={item.imageUrl} />
                 <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-baseline gap-x-2">
+                  <span className="flex min-w-0 items-baseline gap-x-2">
                     <span className="truncate font-semibold">{name}</span>
-                    {ticker ? <span className="text-spot">${ticker}</span> : null}
+                    {ticker ? <span className="shrink-0 text-spot">${ticker}</span> : null}
                   </span>
-                </span>
-                <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
-                  <span className={`rounded-full px-3 py-1 text-sm font-semibold ${PILL[item.verdict]}`}>{verdictLabel(item.verdict)}</span>
-                  <span className="text-sm font-semibold tabular-nums">{item.score}/100</span>
-                  <time className="text-xs text-muted" dateTime={new Date(item.at).toISOString()}>
-                    {relativeTime(item.at)}
-                  </time>
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className={`rounded-full px-3 py-1 text-sm font-semibold ${PILL[item.verdict]}`}>{verdictLabel(item.verdict)}</span>
+                    <span className="text-sm font-semibold tabular-nums">{item.score}/100</span>
+                    <time className="text-xs text-muted" dateTime={new Date(item.at).toISOString()}>
+                      {relativeTime(item.at)}
+                    </time>
+                  </span>
                 </span>
               </Link>
               <button

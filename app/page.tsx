@@ -14,30 +14,38 @@ export default function HomePage() {
           </h1>
           <p className="mt-4 max-w-xl text-lg text-muted">Check any Solana token before you buy.</p>
           <CheckForm autoFocus />
-          <div className="mt-5">
-            <h2 className="text-sm font-medium text-muted">Try one</h2>
-            <ul className="mt-2 flex flex-wrap gap-2">
+          <section className="mt-6" aria-labelledby="samples-heading">
+            <h2 id="samples-heading" className="text-sm font-semibold tracking-wide text-spot uppercase">
+              Try a known token
+            </h2>
+            <p className="mt-1 text-sm text-muted">One tap opens a real check. No address to paste.</p>
+            <ul className="mt-3 grid grid-cols-2 gap-2">
               {SAMPLE_TOKENS.map((token) => (
                 <li key={token.mint}>
                   <Link
                     href={`/check/${token.mint}`}
-                    className="lift inline-flex min-h-11 items-center rounded-full border border-white/15 bg-white/10 px-4 text-sm font-semibold hover:border-spot"
+                    className="lift flex min-h-16 flex-col justify-center rounded-2xl border border-white/15 bg-white/10 px-3 py-2 hover:border-spot"
                   >
-                    {token.symbol}
-                    <span className="sr-only">, {token.blurb}</span>
+                    <span className="text-base font-semibold tracking-tight">{token.symbol}</span>
+                    <span className="truncate text-sm text-muted">{token.name}</span>
+                    <span className="sr-only">. {token.blurb}</span>
                   </Link>
                 </li>
               ))}
-              <li>
-                <Link
-                  href="/example/risky"
-                  className="lift inline-flex min-h-11 items-center rounded-full border border-risk/40 bg-risk-bg px-4 text-sm font-semibold text-risk"
-                >
-                  High-risk example
-                </Link>
-              </li>
             </ul>
-          </div>
+            <Link
+              href="/example/risky"
+              className="lift mt-2 flex min-h-16 items-center justify-between gap-3 rounded-2xl border border-risk/40 bg-risk-bg px-4 py-3"
+            >
+              <span className="min-w-0">
+                <span className="block font-semibold text-risk">High-risk example</span>
+                <span className="block text-sm text-risk">A made-up coin, so you can see a red result</span>
+              </span>
+              <span aria-hidden="true" className="text-lg text-risk">
+                →
+              </span>
+            </Link>
+          </section>
         </div>
 
         <aside className="lift rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_20px_60px_rgb(8_4_24/0.35)] backdrop-blur-xl" aria-label="Sample result">
@@ -59,9 +67,9 @@ export default function HomePage() {
               ["Holders", "Spread out"],
               ["Top holder", "Small"],
             ].map(([label, value]) => (
-              <div key={label} className="rounded-xl border border-white/10 bg-white/5 px-2 py-2">
+              <div key={label} className="min-w-0 rounded-xl border border-white/10 bg-white/5 px-2 py-2">
                 <dt className="text-muted">{label}</dt>
-                <dd className="mt-1 font-semibold">{value}</dd>
+                <dd className="mt-1 leading-snug font-semibold break-words">{value}</dd>
               </div>
             ))}
           </dl>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { applyChainPendingCopy, holderSourceLabel, supplyPendingValue, type ChainPhase } from "@/lib/chain-phase";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
 import { resolveHolders, summarizeHolders } from "@/lib/holders";
@@ -40,6 +41,7 @@ export function ReportView({
   note,
   identity = null,
   mode = "live",
+  chainPhase = "ready",
 }: {
   mint: string;
   onchain: OnchainFacts | null;
@@ -52,6 +54,7 @@ export function ReportView({
   note?: string | null;
   identity?: TokenIdentity | null;
   mode?: "live" | "example";
+  chainPhase?: ChainPhase;
 }) {
   const { currency } = useCurrency();
   const [clock, setClock] = useState<number | null>(now ?? null);
@@ -104,7 +107,7 @@ export function ReportView({
       data-full-check-ms={fullMs ?? ""}
       data-verdict={score?.verdict ?? "pending"}
     >
-      <Link href="/#check" className="text-sm font-medium text-muted hover:text-ink">
+      <Link href="/#check" className="inline-flex min-h-11 items-center text-sm font-medium text-muted hover:text-ink">
         ← Check another
       </Link>
 
@@ -126,7 +129,7 @@ export function ReportView({
       ) : null}
 
       <section aria-live="polite" className={`rise mt-5 rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_20px_60px_rgb(8_4_24/0.35)] backdrop-blur-xl sm:p-7 ${score ? WASH[score.verdict] : ""}`}>
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+        <div className="flex flex-col gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
           <div className="flex min-w-0 items-center gap-3">
             <TokenAvatar mint={mint} symbol={symbol} imageUrl={shown.imageUrl} />
             <div className="min-w-0">
@@ -143,12 +146,12 @@ export function ReportView({
             </div>
           </div>
           {score ? (
-            <span className={`rounded-full px-3 py-1.5 text-sm font-semibold ${PILL_GLOW[score.verdict]}`}>
+            <span className={`inline-flex min-h-11 w-fit items-center rounded-full px-3 text-sm font-semibold ${PILL_GLOW[score.verdict]}`}>
               {score.waiting ? "Early read · " : ""}
               {verdictLabel(score.verdict)}
             </span>
           ) : (
-            <div className="skeleton h-8 w-28 rounded-full" />
+            <div className="skeleton h-11 w-32 rounded-full" />
           )}
         </div>
 
@@ -178,7 +181,7 @@ export function ReportView({
       <section className="mt-8" aria-label="Reasons">
         <h2 className="font-serif text-2xl font-semibold tracking-tight">Why we say that</h2>
         {score ? (
-          <ReasonList reasons={score.reasons} />
+          <ReasonList reasons={applyChainPendingCopy(score.reasons, onchain ? "ready" : chainPhase)} />
         ) : (
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="skeleton h-28 w-full" />
@@ -193,11 +196,16 @@ export function ReportView({
         </p>
       </section>
 
-      <Facts market={market} onchain={onchain} currency={currency} fx={fx} now={clock} />
+      <Facts market={market} onchain={onchain} currency={currency} fx={fx} now={clock} chainPhase={onchain ? "ready" : chainPhase} />
       {market?.launchpad && !market.launchpad.completed ? (
         <LaunchCurve percent={market.launchpad.graduationPct} />
       ) : null}
-      <HolderChart holders={holders} source={holderView.source} poolAddresses={(market?.pools ?? []).map((pool) => pool.address)} />
+      <HolderChart
+        holders={holders}
+        source={holderView.source}
+        poolAddresses={(market?.pools ?? []).map((pool) => pool.address)}
+        chainPhase={onchain ? "ready" : chainPhase}
+      />
       {market?.available ? <Chart candles={market.candles} currency={currency} fx={fx} /> : null}
       {market?.available ? <Pools market={market} currency={currency} fx={fx} /> : null}
       <MoreDetail market={market} />
@@ -328,7 +336,7 @@ function RiskRing({ points, verdict }: { points: number; verdict: ScoreResult["v
         />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
-        <span className="text-[10px] leading-none font-medium tracking-wide">Risk score</span>
+        <span className="text-xs leading-none font-medium tracking-wide">Risk score</span>
         <span className="mt-1 text-xl leading-none font-semibold tabular-nums">{shown}</span>
         <span className="mt-1 text-[11px] leading-none font-medium tabular-nums">/100</span>
       </div>
@@ -358,7 +366,7 @@ function KeyStats({
       {cells.map((cell) => (
         <div key={cell.label} className="min-w-0 rounded-2xl border border-white/10 bg-white/5 px-3 py-2">
           <dt className="text-xs text-muted">{cell.label}</dt>
-          <dd className="mt-1 truncate text-sm font-semibold tabular-nums">{cell.value}</dd>
+          <dd className="mt-1 text-sm leading-snug font-semibold break-words tabular-nums">{cell.value}</dd>
         </div>
       ))}
     </dl>
@@ -372,19 +380,23 @@ function CheckingSteps({ chainReady, marketReady }: { chainReady: boolean; marke
     { label: "Writing the verdict", done: false },
   ];
   return (
-    <ol className="mt-5 flex flex-col gap-2 text-sm">
-      {steps.map((step) => (
-        <li key={step.label} className="flex items-center gap-2">
-          <span
-            className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] ${step.done ? "border-[#14915a] bg-[#14915a] text-white" : "border-white/25 text-transparent"}`}
-            aria-hidden="true"
-          >
-            ✓
-          </span>
-          <span className={step.done ? "text-ink" : "text-muted"}>{step.done ? step.label : `${step.label}…`}</span>
-        </li>
-      ))}
-    </ol>
+    <div className="mt-5">
+      <p className="text-base font-medium">Checking this token</p>
+      <ol className="mt-3 flex flex-col gap-2 text-sm">
+        {steps.map((step) => (
+          <li key={step.label} className="flex min-h-11 items-center gap-2">
+            <span
+              className={`flex h-5 w-5 items-center justify-center rounded-full border text-[11px] ${step.done ? "border-[#8eecc4] bg-[#14915a] text-white" : "border-white/25 text-transparent"}`}
+              aria-hidden="true"
+            >
+              ✓
+            </span>
+            <span className={step.done ? "text-ink" : "text-muted"}>{step.done ? step.label : `${step.label}…`}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="text-sm text-muted">This usually takes a second or two. The verdict fills in as each part answers.</p>
+    </div>
   );
 }
 
@@ -425,13 +437,33 @@ function HolderChart({
   holders,
   source,
   poolAddresses,
+  chainPhase,
 }: {
   holders: HolderFact[];
   source: "chain" | "coingecko" | null;
   poolAddresses: string[];
+  chainPhase: ChainPhase;
 }) {
   const summary = summarizeHolders(holders, poolAddresses);
-  if (summary.display.length === 0) return null;
+  const sourceLabel = holderSourceLabel(source, chainPhase);
+  const preview = source !== "chain" && (chainPhase === "loading" || chainPhase === "slow" || chainPhase === "timedOut" || chainPhase === "error");
+  if (summary.display.length === 0) {
+    if (chainPhase !== "loading" && chainPhase !== "slow" && chainPhase !== "timedOut" && chainPhase !== "error") return null;
+    return (
+      <section className="mt-8" aria-labelledby="holders-heading">
+        <h2 id="holders-heading" className="font-serif text-2xl font-semibold tracking-tight">
+          Who holds the supply
+        </h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted" aria-live="polite">
+          {chainPhase === "timedOut" || chainPhase === "error"
+            ? "Solana didn't return a holder list, and CoinGecko didn't have one either."
+            : chainPhase === "slow"
+              ? "Still reading the largest wallets on Solana. This is taking longer than usual."
+              : "Reading the largest wallets on Solana. This usually finishes within a few seconds."}
+        </p>
+      </section>
+    );
+  }
   const headline =
     summary.walletCount > 0
       ? `Top ${summary.walletCount} wallet${summary.walletCount === 1 ? "" : "s"} own ${Math.round(summary.walletPct)}%`
@@ -442,27 +474,32 @@ function HolderChart({
         Who holds the supply
       </h2>
       <p className="mt-1 text-lg font-semibold">{headline}</p>
-      <p className="mt-1 text-sm text-muted">Burn addresses and known pools are labeled and left out of that figure.</p>
-      <p className="text-xs tracking-wide text-muted uppercase">{source === "coingecko" ? "via CoinGecko" : "on-chain"}</p>
-      <ul className="mt-4 flex flex-col gap-3">
+      <p className="mt-1 text-sm leading-relaxed text-muted">
+        Burn addresses and known pools are labeled and left out of that figure. The bar is that share of the supply.
+      </p>
+      <p className={`mt-1 text-sm leading-relaxed ${preview ? "text-muted" : "text-xs tracking-wide text-muted uppercase"}`} aria-live="polite">
+        {sourceLabel}
+      </p>
+      <ul className="mt-4 flex flex-col gap-4">
         {summary.display.map((row) => {
-          const width = Math.max(2, Math.min(100, row.pct));
+          const width = Math.max(4, Math.min(100, row.pct));
           const name =
             row.role === "burn"
               ? "Burned"
               : sanitizeTokenText(row.label, 48) || (row.role === "pool" ? "Trading pool" : shortAddress(row.owner));
           const role = row.role === "burn" ? "Burned" : row.role === "pool" ? "Pool" : null;
-          const bar = row.role === "burn" ? "bg-white/35" : row.role === "pool" ? "bg-care" : "bg-spot";
+          const bar = row.role === "burn" ? "bg-white/45" : row.role === "pool" ? "bg-care" : "bg-spot";
+          const pct = Math.round(row.pct);
           return (
             <li key={row.owner} className="min-w-0">
-              <div className="flex items-baseline justify-between gap-3 text-sm">
+              <div className="flex items-baseline justify-between gap-3 text-base">
                 <span className="min-w-0 truncate">
                   {name}
-                  {role ? <span className="text-muted"> · {role}</span> : null}
+                  {role ? <span className="text-sm text-muted"> · {role}</span> : null}
                 </span>
-                <span className="shrink-0 font-semibold tabular-nums">{Math.round(row.pct)}%</span>
+                <span className="shrink-0 font-semibold tabular-nums">{pct}%</span>
               </div>
-              <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+              <div className="mt-1.5 h-4 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
                 <div className={`h-full rounded-full ${bar}`} style={{ width: `${width}%` }} />
               </div>
             </li>
@@ -479,12 +516,14 @@ function Facts({
   currency,
   fx,
   now,
+  chainPhase,
 }: {
   market: MarketFacts | null;
   onchain: OnchainFacts | null;
   currency: "usd" | "eur" | "sek";
   fx: FxRates;
   now: number | null;
+  chainPhase: ChainPhase;
 }) {
   const age = now == null ? null : ageFrom(market?.poolCreatedAt ?? null, now);
   const fdvTrustworthy =
@@ -537,8 +576,12 @@ function Facts({
     },
     {
       label: "Coins that exist",
-      hint: "The supply written on the blockchain",
-      value: onchain?.isMint ? formatSupply(onchain.supplyRaw, onchain.decimals) : onchain ? "—" : null,
+      hint: onchain ? "The supply written on the blockchain" : (supplyPendingValue(chainPhase)?.hint ?? "The supply written on the blockchain"),
+      value: onchain?.isMint
+        ? formatSupply(onchain.supplyRaw, onchain.decimals)
+        : onchain
+          ? "—"
+          : (supplyPendingValue(chainPhase)?.value ?? null),
     },
   ];
 
@@ -549,7 +592,7 @@ function Facts({
         {items.map((item) => (
           <div key={item.label} className="min-w-0 rounded-2xl border border-line bg-card px-4 py-3">
             <dt className="text-sm text-muted">{item.label}</dt>
-            <dd className="mt-1 font-serif text-2xl tracking-tight break-words tabular-nums">
+            <dd className="mt-1 font-serif text-xl tracking-tight break-words tabular-nums sm:text-2xl">
               {item.value == null ? <span className="skeleton inline-block h-7 w-20 align-middle" /> : item.value}
             </dd>
             <p className="mt-1 text-xs leading-snug text-muted">{item.hint}</p>
@@ -593,8 +636,8 @@ function Chart({ candles, currency, fx }: { candles: Candle[]; currency: "usd" |
       <p className="mt-1 text-sm text-muted">About the last two days, from the busiest pool.</p>
       <div className="mt-3 rounded-2xl border border-line bg-card p-3">
         <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={summary} className="h-40 w-full">
-          <path d={area} fill={up ? "rgb(14 107 60 / 14%)" : "rgb(159 45 34 / 14%)"} />
-          <path d={line} fill="none" stroke={up ? "#0e6b3c" : "#9f2d22"} strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
+          <path d={area} fill={up ? "rgb(142 236 196 / 22%)" : "rgb(255 180 174 / 22%)"} />
+          <path d={line} fill="none" stroke={up ? "#8eecc4" : "#ffb4ae"} strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" />
         </svg>
         <p className="sr-only">{summary}</p>
       </div>
@@ -632,7 +675,7 @@ function CopyButton({ text, label, copiedLabel }: { text: string; label: string;
   return (
     <button
       type="button"
-      className="underline decoration-line underline-offset-4"
+      className="inline-flex min-h-11 items-center underline decoration-line underline-offset-4"
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
