@@ -2,6 +2,14 @@ import { fetchChecked, imageHostAllowed } from "./safe-url";
 
 const MAX_IMAGE_BYTES = 500_000;
 
+const RASTER_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"]);
+
+/** Raster content type, or null for SVG and anything else. */
+export function rasterContentType(header: string | null | undefined): string | null {
+  const type = (header || "").split(";")[0].trim().toLowerCase();
+  return RASTER_TYPES.has(type) ? type : null;
+}
+
 export { imageHostAllowed };
 
 /** https image URL on a known host, with no credentials and no private address. */
@@ -32,6 +40,6 @@ export async function fetchAllowedImage(
     fetchImpl,
     lookupImpl,
   });
-  if (!result || !result.contentType.startsWith("image/")) return null;
+  if (!result || !rasterContentType(result.contentType)) return null;
   return result.body;
 }

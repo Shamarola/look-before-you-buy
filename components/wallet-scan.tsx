@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { formatBalance, formatMoney } from "@/lib/format";
 import { isPubkey } from "@/lib/parse-mint";
 import type { FxRates, VerdictLevel } from "@/lib/types";
+import { TokenAvatar } from "./token-avatar";
 import { useCurrency } from "./currency";
 
 type Holding = {
@@ -251,14 +252,7 @@ function WalletScan({ ready, initialAddress }: { ready: boolean; initialAddress?
                     href={`/check/${row.mint}`}
                     className="flex items-center gap-3 rounded-2xl border border-line bg-card px-3 py-3 hover:border-ink"
                   >
-                    {row.imageUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={row.imageUrl} alt="" width={40} height={40} className="h-10 w-10 rounded-xl object-cover" />
-                    ) : (
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-paper font-semibold">
-                        {(row.symbol || "?").slice(0, 1)}
-                      </span>
-                    )}
+                    <TokenAvatar mint={row.mint} symbol={row.symbol} imageUrl={row.imageUrl} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{row.symbol || "Unknown token"}</span>
                       <span className="block text-sm text-muted">

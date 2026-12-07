@@ -1,6 +1,6 @@
 import { cached } from "@/lib/cache";
 import { allowRequest, clientIp, json } from "@/lib/http";
-import { allowedImageUrl } from "@/lib/remote-image";
+import { allowedImageUrl, rasterContentType } from "@/lib/remote-image";
 import { fetchChecked } from "@/lib/safe-url";
 
 export const dynamic = "force-dynamic";
@@ -16,13 +16,14 @@ export async function GET(request: Request) {
   const image = await cached(`image:${url}`, 90_000, () =>
     fetchChecked(url, { kind: "image", maxBytes: MAX_IMAGE_BYTES, timeoutMs: 2_500 }),
   );
-  if (!image || !image.contentType.startsWith("image/")) {
+  const type = image ? rasterContentType(image.contentType) : null;
+  if (!image || !type) {
     return json({ ok: false, error: "missing", message: "That image didn't load." }, 404, 0);
   }
   return new Response(Buffer.from(image.body), {
     status: 200,
     headers: {
-      "content-type": image.contentType.split(";")[0] || "application/octet-stream",
+      "content-type": type,
       "cache-control": "public, max-age=90, s-maxage=90",
       "x-content-type-options": "nosniff",
     },

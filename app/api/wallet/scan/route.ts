@@ -1,6 +1,6 @@
 import { cacheGet, cacheSet } from "@/lib/cache";
 import { cgConfig, cgGet, loadFx } from "@/lib/coingecko";
-import { allowRequest, clientIp, json } from "@/lib/http";
+import { allowRequest, clientIp, json, rateLimited } from "@/lib/http";
 import { readBodyLimited } from "@/lib/limited-fetch";
 import { normalizeTokenMarket } from "@/lib/normalize-market";
 import { isPubkey } from "@/lib/parse-mint";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   if (!(await allowRequest(clientIp(request), 20, 60_000, "wallet"))) {
-    return json({ ok: false, error: "rate", message: "Too many wallet scans. Wait a minute and try again." }, 429, 0);
+    return rateLimited("Too many wallet scans. Wait a minute and try again.");
   }
   let owner = "";
   try {
@@ -28,7 +28,7 @@ export async function POST(request: Request) {
 
   const started = Date.now();
   const cached = cacheGet<Record<string, unknown>>(`wallet:${owner}`);
-  if (cached) return json(cached, 200, 90);
+  if (cached) return json(cached, 200, 0);
   try {
     const scanned = await scanWallet(getConnection(), owner);
     const fx = await loadFx();
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       holdings,
     };
     cacheSet(`wallet:${owner}`, payload, 90_000);
-    return json(payload, 200, 90);
+    return json(payload, 200, 0);
   } catch {
     return json(
       { ok: false, error: "rpc", message: "We couldn't read that wallet on Solana. Try again in a moment." },

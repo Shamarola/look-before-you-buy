@@ -55,17 +55,18 @@ export function middleware(request: NextRequest) {
     return applySecurity(missing, request, policy);
   }
 
-  if (request.nextUrl.pathname.startsWith("/api/") && !allowedApiMethod(request.nextUrl.pathname, request.method)) {
-    const scan = request.nextUrl.pathname.replace(/\/+$/, "") === "/api/wallet/scan";
-    return NextResponse.json(
-      { ok: false, error: "method", message: "That request isn't allowed." },
-      { status: 405, headers: { allow: scan ? "GET, HEAD, POST" : "GET, HEAD", "cache-control": "no-store" } },
-    );
-  }
-
   const nonce = btoa(crypto.randomUUID());
   const https = request.nextUrl.protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
   const policy = csp(nonce, https);
+
+  if (request.nextUrl.pathname.startsWith("/api/") && !allowedApiMethod(request.nextUrl.pathname, request.method)) {
+    const scan = request.nextUrl.pathname.replace(/\/+$/, "") === "/api/wallet/scan";
+    const denied = NextResponse.json(
+      { ok: false, error: "method", message: "That request isn't allowed." },
+      { status: 405, headers: { allow: scan ? "GET, HEAD, POST" : "GET, HEAD", "cache-control": "no-store" } },
+    );
+    return applySecurity(denied, request, policy);
+  }
   const requestHeaders = new Headers(request.headers);
   requestHeaders.delete("x-sts-client-ip");
   requestHeaders.set("x-sts-client-ip", clientAddress(request));
