@@ -7,7 +7,7 @@ import { scoreToken } from "./scoring";
 import { getConnection, readMint } from "./solana";
 import type { MarketFacts, OnchainFacts } from "./types";
 
-const CARD_TTL_MS = 45_000;
+const CARD_TTL_MS = 90_000;
 const LOAD_MS = 8_000;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

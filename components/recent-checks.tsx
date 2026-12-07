@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { shortAddress } from "@/lib/format";
+import { sanitizeTokenText } from "@/lib/sanitize";
 import { clearRecent, readRecent, relativeTime, removeCheck, type RecentCheck } from "@/lib/recent";
 import { verdictLabel } from "@/lib/scoring";
 import type { VerdictLevel } from "@/lib/types";
@@ -41,8 +42,8 @@ export function RecentChecks() {
       <p className="mt-1 text-sm text-muted">Saved only on this device.</p>
       <ul className="mt-3 flex flex-col gap-2">
         {items.map((item) => {
-          const name = item.name || shortAddress(item.mint);
-          const ticker = item.symbol ? `$${item.symbol.replace(/^\$/, "")}` : null;
+          const name = sanitizeTokenText(item.name, 48) || shortAddress(item.mint);
+          const ticker = sanitizeTokenText(item.symbol?.replace(/^\$/, ""), 16);
           return (
             <li
               key={item.mint}
@@ -53,7 +54,7 @@ export function RecentChecks() {
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline gap-x-2">
                     <span className="truncate font-semibold">{name}</span>
-                    {ticker ? <span className="text-spot">{ticker}</span> : null}
+                    {ticker ? <span className="text-spot">${ticker}</span> : null}
                   </span>
                 </span>
                 <span className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">

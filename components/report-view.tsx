@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { ageFrom, convertFromUsd, formatMoney, formatPct, formatSupply, shortAddress } from "@/lib/format";
 import { recognizedToken } from "@/lib/recognized";
+import { summarizeHolders } from "@/lib/holders";
+import { sanitizeTokenText } from "@/lib/sanitize";
 import { shareText, xIntentUrl } from "@/lib/share";
 import { displayRiskScore, scoreToken, verdictLabel } from "@/lib/scoring";
 import { mergeTokenIdentity, type TokenIdentity } from "@/lib/token-identity";
@@ -67,8 +69,8 @@ export function ReportView({
     onchain: identity,
     recognized: known,
   });
-  const name = shown.name;
-  const symbol = shown.symbol?.replace(/^\$/, "") || null;
+  const name = sanitizeTokenText(shown.name, 80);
+  const symbol = sanitizeTokenText(shown.symbol?.replace(/^\$/, ""), 16);
   const holders = scoredOnchain?.holders ?? [];
 
   if (onchain && onchain.found && !onchain.isMint) {
@@ -194,7 +196,7 @@ export function ReportView({
       {market?.launchpad && !market.launchpad.completed ? (
         <LaunchCurve percent={market.launchpad.graduationPct} />
       ) : null}
-      <Holders holders={holders} />
+      <HolderChart holders={holders} poolAddresses={(market?.pools ?? []).map((pool) => pool.address)} />
       {market?.available ? <Chart candles={market.candles} currency={currency} fx={fx} /> : null}
       {market?.available ? <Pools market={market} currency={currency} fx={fx} /> : null}
       <MoreDetail market={market} />
@@ -418,23 +420,47 @@ function LaunchCurve({ percent }: { percent: number | null }) {
   );
 }
 
-function Holders({ holders }: { holders: HolderFact[] }) {
-  const rows = [...holders].filter((holder) => holder.pct > 0).sort((a, b) => b.pct - a.pct).slice(0, 10);
-  if (rows.length === 0) return null;
+function HolderChart({ holders, poolAddresses }: { holders: HolderFact[]; poolAddresses: string[] }) {
+  const summary = summarizeHolders(holders, poolAddresses);
+  if (summary.display.length === 0) return null;
+  const headline =
+    summary.walletCount > 0
+      ? `Top ${summary.walletCount} wallet${summary.walletCount === 1 ? "" : "s"} own ${Math.round(summary.walletPct)}%`
+      : "No personal wallets in the top accounts";
   return (
-    <section className="mt-8" aria-label="Biggest wallets">
-      <h2 className="font-serif text-2xl font-semibold tracking-tight">Biggest wallets</h2>
-      <p className="mt-1 text-sm text-muted">Share of the coins we could see. A pool or a burn address is not the same as a person.</p>
-      <ol className="mt-3 flex flex-col gap-2">
-        {rows.map((holder) => (
-          <li key={holder.owner} className="flex min-w-0 items-center gap-3 rounded-2xl border border-line bg-card px-4 py-3">
-            <span className="w-14 shrink-0 font-serif text-xl tabular-nums">{Math.round(holder.pct)}%</span>
-            <span className="min-w-0 truncate text-sm">
-              {holder.isBurn ? "Burned" : holder.label || shortAddress(holder.owner)}
-            </span>
-          </li>
-        ))}
-      </ol>
+    <section className="mt-8" aria-labelledby="holders-heading">
+      <h2 id="holders-heading" className="font-serif text-2xl font-semibold tracking-tight">
+        Who holds the supply
+      </h2>
+      <p className="mt-1 text-lg font-semibold">{headline}</p>
+      <p className="mt-1 text-sm text-muted">
+        The biggest accounts from the chain. Burn addresses and known pools are labeled and left out of that figure.
+      </p>
+      <ul className="mt-4 flex flex-col gap-3">
+        {summary.display.map((row) => {
+          const width = Math.max(2, Math.min(100, row.pct));
+          const name =
+            row.role === "burn"
+              ? "Burned"
+              : sanitizeTokenText(row.label, 48) || (row.role === "pool" ? "Trading pool" : shortAddress(row.owner));
+          const role = row.role === "burn" ? "Burned" : row.role === "pool" ? "Pool" : null;
+          const bar = row.role === "burn" ? "bg-white/35" : row.role === "pool" ? "bg-care" : "bg-spot";
+          return (
+            <li key={row.owner} className="min-w-0">
+              <div className="flex items-baseline justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate">
+                  {name}
+                  {role ? <span className="text-muted"> · {role}</span> : null}
+                </span>
+                <span className="shrink-0 font-semibold tabular-nums">{Math.round(row.pct)}%</span>
+              </div>
+              <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-white/10" aria-hidden="true">
+                <div className={`h-full rounded-full ${bar}`} style={{ width: `${width}%` }} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

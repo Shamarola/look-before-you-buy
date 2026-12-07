@@ -156,6 +156,35 @@ describe("scoreToken", () => {
     expect(noKey.points).toBeLessThan(POINTS.noPool);
   });
 
+  it("adds points when the top 10 wallets own most of the supply, and ignores pools and burns", () => {
+    const packed = Array.from({ length: 10 }, (_, index) => ({ owner: `w${index}`, pct: 8, isBurn: false }));
+    const score = scoreToken({
+      mint: "unknownmint",
+      onchain: chain({ holders: packed }),
+      market: market({ liquidityUsd: 2_000_000, poolCreatedAt: new Date(NOW - 400 * 24 * 60 * 60 * 1000).toISOString() }),
+      now: NOW,
+    });
+    expect(score.reasons.some((reason) => reason.title === "The 10 biggest wallets hold 80% of the supply")).toBe(true);
+    expect(score.points).toBeGreaterThanOrEqual(POINTS.top10);
+
+    const poolsAside = scoreToken({
+      mint: "unknownmint",
+      onchain: chain({
+        holders: [
+          { owner: "pool", pct: 55, isBurn: false, label: "Raydium pool" },
+          { owner: "burn", pct: 20, isBurn: true },
+          { owner: "a", pct: 4, isBurn: false },
+          { owner: "b", pct: 3, isBurn: false },
+        ],
+      }),
+      market: market(),
+      now: NOW,
+    });
+    const concentration = poolsAside.reasons.find((reason) => reason.id === "concentration");
+    expect(concentration?.severity).toBe("good");
+    expect(concentration?.title).not.toContain("55%");
+  });
+
   it("uses CoinGecko holders when the chain list is empty", () => {
     const score = scoreToken({
       mint: "unknownmint",

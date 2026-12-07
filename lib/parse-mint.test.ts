@@ -63,5 +63,9 @@ describe("parseMintInput", () => {
     expect(isPubkey(JUP)).toBe(true);
     expect(isPubkey(USDC)).toBe(true);
     expect(isPubkey("not-an-address")).toBe(false);
+    expect(isPubkey(`${JUP}1`)).toBe(false);
+    expect(isPubkey(JUP.slice(0, 31))).toBe(false);
+    expect(isPubkey(`0${JUP.slice(1)}`)).toBe(false);
+    expect(isPubkey("1".repeat(32))).toBe(false);
   });
 });

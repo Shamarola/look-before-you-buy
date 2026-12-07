@@ -1,4 +1,8 @@
 import { ImageResponse } from "next/og";
+import { headers } from "next/headers";
+import { allowRequest, clientIp, RATE_LIMIT_MESSAGE } from "@/lib/http";
+import { isPubkey } from "@/lib/parse-mint";
+import { sanitizeTokenText } from "@/lib/sanitize";
 import { loadShareCard } from "@/lib/share-card";
 import type { ShareCard } from "@/lib/share";
 
@@ -14,8 +18,7 @@ const PILL = {
 } as const;
 
 function clip(value: string, max: number): string {
-  const clean = value.replace(/\s+/g, " ").trim();
-  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+  return sanitizeTokenText(value, max) || "";
 }
 
 function shortAddress(value: string): string {
@@ -25,13 +28,30 @@ function shortAddress(value: string): string {
 export default async function Image({ params }: { params: Promise<{ mint: string }> }) {
   const { mint } = await params;
   const address = decodeURIComponent(mint);
+  if (!isPubkey(address)) {
+    return Response.json(
+      { ok: false, error: "bad-address", message: "That isn't a Solana address." },
+      { status: 400, headers: { "cache-control": "no-store" } },
+    );
+  }
+  const requestHeaders = await headers();
+  const request = new Request("https://spot-the-sucker.vercel.app", { headers: requestHeaders });
+  if (!allowRequest(clientIp(request), 20, 60_000, "og")) {
+    return Response.json(
+      { ok: false, error: "rate", message: RATE_LIMIT_MESSAGE },
+      { status: 429, headers: { "cache-control": "no-store", "retry-after": "60" } },
+    );
+  }
   let card: ShareCard;
   try {
     card = await loadShareCard(address);
   } catch {
     card = { ok: false, mint: address, name: null, symbol: null, verdict: null, verdictLabel: null, score: null, flags: [] };
   }
-  return new ImageResponse(<Card card={card} />, { ...size });
+  return new ImageResponse(<Card card={card} />, {
+    ...size,
+    headers: { "cache-control": "public, max-age=90, s-maxage=90" },
+  });
 }
 
 function Card({ card }: { card: ShareCard }) {

@@ -29,6 +29,7 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
   const [fullMs, setFullMs] = useState<number | null>(null);
   const [identity, setIdentity] = useState<TokenIdentity | null>(null);
   const [done, setDone] = useState(false);
+  const [rateNote, setRateNote] = useState<string | null>(null);
 
   useEffect(() => {
     setActiveMint(address);
@@ -51,6 +52,7 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
     setFirstMs(null);
     setFullMs(null);
     setDone(false);
+    setRateNote(null);
 
     const finish = () => {
       setFullMs(Math.round(performance.now() - started));
@@ -60,6 +62,10 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
     async function loadChain(mint: string) {
       const response = await fetch(`/api/onchain/${mint}`, { signal: controller.signal });
       const body = (await response.json()) as { ok?: boolean; message?: string; facts?: OnchainFacts };
+      if (response.status === 429) {
+        setRateNote(body.message || "Too many checks. Wait a minute and try again.");
+        return null;
+      }
       if (!body.ok || !body.facts) {
         setChainError(body.message || "Solana didn't answer.");
         return null;
@@ -71,7 +77,11 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
 
     async function loadMarket(mint: string, asPool: boolean) {
       const response = await fetch(`/api/market/${mint}${asPool ? "?lookup=pool" : ""}`, { signal: controller.signal });
-      const body = (await response.json()) as { fx?: FxRates; market?: MarketFacts };
+      const body = (await response.json()) as { fx?: FxRates; market?: MarketFacts; message?: string };
+      if (response.status === 429) {
+        setRateNote(body.message || "Too many checks. Wait a minute and try again.");
+        return null;
+      }
       if (body.fx) setFx(body.fx);
       if (body.market) setMarket(body.market);
       return body.market ?? null;
@@ -180,6 +190,11 @@ export function CheckExperience({ address, lookup }: { address: string; lookup: 
       <div className="mx-auto w-full max-w-3xl px-5 pt-2">
         <CheckForm compact />
       </div>
+      {rateNote ? (
+        <p role="alert" className="mx-auto mt-4 max-w-3xl rounded-2xl bg-care-bg px-5 py-3 text-sm text-care">
+          {rateNote}
+        </p>
+      ) : null}
       <ReportView
         mint={activeMint}
         onchain={onchain}

@@ -1,4 +1,5 @@
 import { ageFrom, compactUsd } from "./format";
+import { summarizeHolders, TOP10_WALLET_WARN } from "./holders";
 import { recognizedToken } from "./recognized";
 import type {
   HolderFact,
@@ -282,11 +283,7 @@ function holdersFromMarket(onchain: OnchainFacts | null, market: MarketFacts | n
   return { ...onchain, holders: market.topHolders };
 }
 
-function activeHolders(holders: HolderFact[]): HolderFact[] {
-  return holders.filter((holder) => !holder.isBurn && holder.pct > 0).sort((a, b) => b.pct - a.pct);
-}
-
-function sumPct(holders: HolderFact[], count: number): number {
+function sumPct(holders: { pct: number }[], count: number): number {
   return holders.slice(0, count).reduce((total, holder) => total + holder.pct, 0);
 }
 
@@ -302,8 +299,8 @@ function isVeryNewToken(mint: string, market: MarketFacts | null, now: number): 
   return false;
 }
 
-function concentration(holders: HolderFact[], recognized: boolean, veryNew: boolean): Reason {
-  const ranked = activeHolders(holders);
+function concentration(holders: HolderFact[], recognized: boolean, veryNew: boolean, poolAddresses: string[] = []): Reason {
+  const ranked = summarizeHolders(holders, poolAddresses).wallets;
   if (ranked.length === 0) {
     const burned = holders.filter((holder) => holder.isBurn).reduce((total, holder) => total + holder.pct, 0);
     if (burned >= 20) {
@@ -376,12 +373,16 @@ function concentration(holders: HolderFact[], recognized: boolean, veryNew: bool
     );
   }
 
-  if (!recognized && top10 >= 90) {
+  if (!recognized && top10 >= TOP10_WALLET_WARN) {
+    const title =
+      ranked.length >= 10
+        ? `The 10 biggest wallets hold ${roundPct(top10)} of the supply`
+        : `The biggest wallets hold ${roundPct(top10)} of the supply`;
     return reason(
       "concentration",
       "warn",
-      `The 10 biggest wallets hold ${roundPct(top10)} of the supply`,
-      "Ownership is tightly packed. A few sellers can dominate the market.",
+      title,
+      "Ownership is tightly packed once pools and burn addresses are set aside. A few sellers can dominate the market.",
       POINTS.top10,
     );
   }
@@ -751,7 +752,14 @@ export function scoreToken(input: ScoreInput): ScoreResult {
     }
 
     if (scope === "full") {
-      reasons.push(concentration(onchain.holders, Boolean(known), !known && isVeryNewToken(input.mint, market, now)));
+      reasons.push(
+        concentration(
+          onchain.holders,
+          Boolean(known),
+          !known && isVeryNewToken(input.mint, market, now),
+          market?.pools?.map((pool) => pool.address) ?? [],
+        ),
+      );
     }
   }
 

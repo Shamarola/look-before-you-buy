@@ -48,7 +48,7 @@ export async function loadMarket(address: string, lookup: "token" | "pool"): Pro
 
 async function loadToken(mint: string, tryTopHolders: boolean, started = Date.now()): Promise<MarketPayload> {
   const [token, info, fx] = await Promise.all([
-    cgGet(`/onchain/networks/solana/tokens/${mint}?include=top_pools`, 45_000),
+    cgGet(`/onchain/networks/solana/tokens/${mint}?include=top_pools`, 90_000),
     cgGet(`/onchain/networks/solana/tokens/${mint}/info`, 5 * 60_000),
     loadFx(),
   ]);

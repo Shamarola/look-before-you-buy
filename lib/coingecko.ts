@@ -52,7 +52,7 @@ export function cgConfig() {
   return { ...resolved, key, configured: key.length > 0 };
 }
 
-export async function cgGet(pathWithQuery: string, ttlMs = 45_000): Promise<CgResult> {
+export async function cgGet(pathWithQuery: string, ttlMs = 90_000): Promise<CgResult> {
   const cfg = cgConfig();
   if (!cfg.configured) {
     return {

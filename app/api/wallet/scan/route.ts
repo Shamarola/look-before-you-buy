@@ -9,7 +9,7 @@ import { emptyMarket, type MarketFacts } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
-  if (!allowRequest(clientIp(request), 20)) {
+  if (!allowRequest(clientIp(request), 20, 60_000, "wallet")) {
     return json({ ok: false, error: "rate", message: "Too many wallet scans. Wait a minute and try again." }, 429, 0);
   }
   let owner = "";
@@ -71,7 +71,7 @@ async function quickMarkets(mints: string[]): Promise<Map<string, MarketFacts>> 
   for (let i = 0; i < mints.length; i += 25) chunks.push(mints.slice(i, i + 25));
   await Promise.all(
     chunks.map(async (chunk) => {
-      const result = await cgGet(`/onchain/networks/solana/tokens/multi/${chunk.join(",")}`, 45_000);
+      const result = await cgGet(`/onchain/networks/solana/tokens/multi/${chunk.join(",")}`, 90_000);
       if (!result.ok) return;
       const data = (result.body as { data?: unknown }).data;
       const rows = Array.isArray(data) ? data : data ? [data] : [];

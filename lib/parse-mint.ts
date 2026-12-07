@@ -44,6 +44,10 @@ export function decodeBase58(value: string): Uint8Array | null {
 }
 
 export function isPubkey(value: string): boolean {
+  if (typeof value !== "string" || value.length < 32 || value.length > 44) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    if (!ALPHABET.includes(value[index])) return false;
+  }
   const decoded = decodeBase58(value);
   return decoded?.length === 32;
 }

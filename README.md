@@ -14,6 +14,7 @@ Built from 1 Dec 2026 for the CoinGecko Superteam Earn hackathon track [Long Tai
 
 - Paste a Solana address, or a pump.fun, DexScreener, GeckoTerminal, Birdeye, or Jupiter link.
 - Get one verdict: looks okay, be careful, or high risk, with a 0–100 risk ring and the reasons in plain words.
+- See who holds the supply: the top accounts as bars, with burn addresses and known pools labeled, and “Top wallets own X%” counted without them.
 - Recent checks stay on this device only (no account). Re-checking a coin updates that row.
 - Share the verdict on X. The check URL unfurls a card with the score and the top flags.
 - Scan a Phantom wallet, or paste a wallet address, and open any coin it holds.
@@ -65,11 +66,11 @@ The ring is a 0–100 display of those same bands. It does not pick a different 
 
 A score above the largest stack of penalties clamps at 100. Missing data is not treated as a failure of the token while a request is still loading. The rules are also written out at `/how-it-works`.
 
+The holder chart uses `getTokenLargestAccounts` and the mint supply. Burn addresses and accounts labeled as a pool (or matching a known pool address) are shown, then left out of the “top wallets own X%” figure. When those wallets together hold about 70% or more, the checklist adds points. One wallet holding a huge share still scores higher than that spread-out case.
+
 ## Tech stack
 
 Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS 4, Solana web3.js and SPL token, CoinGecko on-chain and coin endpoints. The key stays on the server. Recent checks and the currency choice live in `localStorage`.
-
-## Run it
 
 ## Run it
 
@@ -108,9 +109,18 @@ Copy `.env.example`. Expected production setting, including Vercel:
 
 If `COINGECKO_API_KEY` is empty, the app still reads the token on Solana and says clearly that price and pools are missing.
 
+## Security
+
+- Check routes (`/api/market`, `/api/onchain`, `/api/identity`) and the verdict image share one sliding window per IP. A burst gets HTTP 429 and the page says to wait a minute. Wallet scans have their own, tighter limit.
+- A mint is accepted only when it is base58, 32–44 characters, and decodes to 32 bytes. Anything else is HTTP 400 and is not sent upstream.
+- Prices, chain reads, and the share-card verdict are kept in memory for about 90 seconds, and successful responses send `Cache-Control` for the same window.
+- Every response sets a Content-Security-Policy (images can still load over https, and the browser wallet can reach public Solana and Helius), `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, a strict referrer policy, a locked-down Permissions-Policy, and HSTS.
+- `COINGECKO_API_KEY` and `SOLANA_RPC_URL` are read only on the server. They are not `NEXT_PUBLIC` and are not imported by client components. The browser wallet uses `NEXT_PUBLIC_SOLANA_RPC_URL` only.
+- Token names and symbols are stripped of control characters and markup before they are shown or drawn on the share card.
+
 ## How CoinGecko API is used
 
-Every CoinGecko call is made on the server. The key never reaches the browser. Responses are cached in memory for a short time (about 45 seconds for prices, longer for token info and exchange rates) so a refresh does not hammer the API.
+Every CoinGecko call is made on the server. The key never reaches the browser. Responses are cached in memory for about 90 seconds for prices, and longer for token info and exchange rates, so a refresh does not hammer the API.
 
 For a Solana mint the server asks:
 
@@ -136,7 +146,7 @@ The server reads mainnet. It does not send transactions.
 
 - The mint account gives decimals, supply, mint authority, and freeze authority.
 - Token-2022 mints are unpacked for the extras that can hurt a seller: transfer fee, permanent delegate, non-transferable, transfer hook, frozen-by-default, and pause.
-- `getTokenLargestAccounts`, plus the owners of those accounts, estimates how concentrated the supply is. The call retries with a short backoff, then tries one other public RPC if `SOLANA_RPC_URL` failed. A Helius URL in `SOLANA_RPC_URL` is used first. CoinGecko top holders fill in when the chain list is empty. On a very new coin, a missing holder list counts as a caution. On a well-known coin it stays neutral.
+- `getTokenLargestAccounts`, plus the owners of those accounts, estimates how concentrated the supply is. The check page charts the top accounts and the share held by wallets after burn and pool accounts are labeled. The call retries with a short backoff, then tries one other public RPC if `SOLANA_RPC_URL` failed. A Helius URL in `SOLANA_RPC_URL` is used first. CoinGecko top holders fill in when the chain list is empty. On a very new coin, a missing holder list counts as a caution. On a well-known coin it stays neutral.
 - Phantom connects with the Solana wallet adapter. After you connect, the server reads the wallet's token accounts and shows a quick verdict and a value in USD, EUR, or SEK. Nothing is signed and nothing is spent. Open a row for the full check.
 
 A short public list of widely used tokens (USDC, JUP, and a few others) changes the wording when a known issuer can mint or freeze. Every other rule still runs. The list is in `lib/recognized.ts`. It is not a safety guarantee.
