@@ -1,5 +1,5 @@
 import { readBodyLimited } from "./limited-fetch";
-import { fetchChecked, metadataHostAllowed } from "./safe-url";
+import { fetchChecked } from "./safe-url";
 import { parseJupiterSearch, parseOffchainMetadata, toHttpUrl, type TokenIdentity } from "./token-identity";
 
 const MAX_JSON_BYTES = 200_000;
@@ -8,7 +8,7 @@ export async function fetchOffchainMetadata(uri: string): Promise<TokenIdentity 
   const url = toHttpUrl(uri);
   if (!url) return null;
   const result = await fetchChecked(url, {
-    allowHost: metadataHostAllowed,
+    kind: "metadata",
     maxBytes: MAX_JSON_BYTES,
     timeoutMs: 2_000,
     maxHops: 2,

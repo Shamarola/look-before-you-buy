@@ -11,14 +11,41 @@ function bareHost(hostname: string): string {
   return hostname.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
 }
 
-export function metadataHostAllowed(hostname: string): boolean {
+const METADATA_HOSTS = ["ipfs.io", "cloudflare-ipfs.com", "gateway.pinata.cloud", "arweave.net", "nftstorage.link", "dweb.link"] as const;
+
+const IMAGE_HOSTS = [
+  ...METADATA_HOSTS,
+  "assets.coingecko.com",
+  "coin-images.coingecko.com",
+  "static.jup.ag",
+  "metadata.jup.ag",
+] as const;
+
+const HOST_SUFFIXES = [".arweave.net", ".nftstorage.link", ".ipfs.dweb.link"] as const;
+
+/** A host string taken from the allowlist, never the raw caller hostname. */
+export function pinnedHost(hostname: string, kind: "metadata" | "image"): string | null {
   const host = bareHost(hostname);
-  if (!host || isIP(host) || isBlockedHost(host)) return false;
-  if (host === "ipfs.io" || host === "cloudflare-ipfs.com" || host === "gateway.pinata.cloud") return true;
-  if (host === "arweave.net" || host.endsWith(".arweave.net")) return true;
-  if (host === "nftstorage.link" || host.endsWith(".nftstorage.link")) return true;
-  if (host.endsWith(".ipfs.dweb.link") || host === "dweb.link") return true;
-  return false;
+  if (!host || isIP(host) || isBlockedHost(host)) return null;
+  const exact = kind === "image" ? IMAGE_HOSTS : METADATA_HOSTS;
+  for (const candidate of exact) {
+    if (host === candidate) return candidate;
+  }
+  for (const suffix of HOST_SUFFIXES) {
+    if (!host.endsWith(suffix) || host.length <= suffix.length) continue;
+    const label = host.slice(0, -suffix.length);
+    if (!/^[a-z0-9-]+$/.test(label)) continue;
+    return `${label}${suffix}`;
+  }
+  return null;
+}
+
+export function metadataHostAllowed(hostname: string): boolean {
+  return pinnedHost(hostname, "metadata") !== null;
+}
+
+export function imageHostAllowed(hostname: string): boolean {
+  return pinnedHost(hostname, "image") !== null;
 }
 
 export async function hostResolvesPublic(hostname: string, lookupImpl: LookupFn = lookup): Promise<boolean> {
@@ -37,7 +64,7 @@ export async function hostResolvesPublic(hostname: string, lookupImpl: LookupFn 
 export async function fetchChecked(
   start: string,
   options: {
-    allowHost: (hostname: string) => boolean;
+    kind: "metadata" | "image";
     maxBytes: number;
     timeoutMs?: number;
     maxHops?: number;
@@ -56,11 +83,19 @@ export async function fetchChecked(
     } catch {
       return null;
     }
-    if (url.protocol !== "https:" || url.username || url.password) return null;
-    if (!options.allowHost(url.hostname) || !(await hostResolvesPublic(url.hostname, lookupImpl))) return null;
+    const safeHost = pinnedHost(url.hostname, options.kind);
+    if (!safeHost || url.protocol !== "https:" || url.username || url.password) return null;
+    if (!(await hostResolvesPublic(safeHost, lookupImpl))) return null;
+    const target = new URL("https://example.invalid/");
+    target.protocol = "https:";
+    target.hostname = safeHost;
+    target.pathname = url.pathname;
+    target.search = url.search;
+    target.username = "";
+    target.password = "";
     let response: Response;
     try {
-      response = await fetchImpl(url.toString(), {
+      response = await fetchImpl(target.toString(), {
         redirect: "manual",
         signal: AbortSignal.timeout(options.timeoutMs ?? 2_000),
       });

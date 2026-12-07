@@ -51,7 +51,9 @@ describe("api methods", () => {
 
 describe("remote images", () => {
   it("allows known image hosts and rejects private or non-image targets", async () => {
-    expect(allowedImageUrl("https://coin-images.coingecko.com/coins/jup.png")).toMatch(/^https:\/\/coin-images.coingecko.com\//);
+    expect(allowedImageUrl("https://coin-images.coingecko.com/coins/jup.png")).toBe(
+      "https://coin-images.coingecko.com/coins/jup.png",
+    );
     expect(allowedImageUrl("https://evil.example/logo.png")).toBeNull();
     expect(allowedImageUrl("https://127.0.0.1/logo.png")).toBeNull();
     expect(allowedImageUrl("http://coin-images.coingecko.com/a.png")).toBeNull();

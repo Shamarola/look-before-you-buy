@@ -1,6 +1,6 @@
 import { cached } from "@/lib/cache";
 import { allowRequest, clientIp, json } from "@/lib/http";
-import { allowedImageUrl, imageHostAllowed } from "@/lib/remote-image";
+import { allowedImageUrl } from "@/lib/remote-image";
 import { fetchChecked } from "@/lib/safe-url";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const url = allowedImageUrl(new URL(request.url).searchParams.get("url"));
   if (!url) return json({ ok: false, error: "bad-image", message: "That image isn't allowed." }, 400, 0);
   const image = await cached(`image:${url}`, 90_000, () =>
-    fetchChecked(url, { allowHost: imageHostAllowed, maxBytes: MAX_IMAGE_BYTES, timeoutMs: 2_500 }),
+    fetchChecked(url, { kind: "image", maxBytes: MAX_IMAGE_BYTES, timeoutMs: 2_500 }),
   );
   if (!image || !image.contentType.startsWith("image/")) {
     return json({ ok: false, error: "missing", message: "That image didn't load." }, 404, 0);
